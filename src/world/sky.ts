@@ -1,16 +1,17 @@
 import * as THREE from 'three';
 
-export function buildSky(): THREE.Mesh {
+export function buildSky(painting?: THREE.Texture): THREE.Mesh {
   const geo = new THREE.SphereGeometry(2400, 32, 20);
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false,
-    uniforms: { uTime: { value: 0 }, uSun: { value: new THREE.Vector3(0.55,0.72,0.42).normalize() } },
+    uniforms: { uTime: { value: 0 }, uSun: { value: new THREE.Vector3(0.55,0.72,0.42).normalize() },
+      uPainting: { value: painting ?? null }, uHasPainting: { value: painting ? 1 : 0 } },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
       void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }
     `,
     fragmentShader: /* glsl */ `
-      uniform float uTime; uniform vec3 uSun; varying vec3 vDir;
+      uniform float uTime; uniform vec3 uSun; uniform sampler2D uPainting; uniform int uHasPainting; varying vec3 vDir;
       float hash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
       float noise(vec2 p){vec2 i=floor(p),f=fract(p),u=f*f*(3.0-2.0*f);return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),u.x),u.y);}
       float fbm(vec2 p){float v=0.0,a=0.5;for(int i=0;i<4;i++){v+=a*noise(p);p*=2.02;a*=0.5;}return v;}
@@ -27,6 +28,12 @@ export function buildSky(): THREE.Mesh {
         float c = fbm(cuv*2.0)*0.6 + fbm(cuv*5.0)*0.25;
         float cloud = smoothstep(0.48,0.72,c) * smoothstep(0.0,0.25,vDir.y);
         col = mix(col, vec3(0.95,0.94,0.88), cloud*0.75);
+        if(uHasPainting==1){
+          vec2 uv=vec2(atan(vDir.z,vDir.x)/6.2831853+0.5, clamp(vDir.y*0.5+0.5,0.0,1.0));
+          vec3 paint=texture2D(uPainting,uv).rgb;
+          float band=1.0-smoothstep(0.18,0.62,vDir.y);
+          col=mix(col,paint,band*0.82);
+        }
         gl_FragColor = vec4(col,1.0);
       }
     `,

@@ -9,12 +9,13 @@ Based on the visual language of the *Bloomwind* desktop game (a Godot 4 scenic-f
 
 The original is a ~186 MB Godot 4 installer with a packed game archive. Exporting it to WebAssembly would preserve exact game logic but ship a huge download and run slower in a browser — the opposite of the goal. This project deliberately re-creates the *look and feel* with a purpose-built GPU pipeline that is:
 
-- **Small** — ~130 KB gzipped JS total (Three.js + app), zero image/audio assets.
+- **Small** — ~128 KB gzipped JS plus a handful of optimized WebP paintings extracted from the original game (2 MB → ~210 KB each).
 - **Fast** — everything is generated on the GPU; grass, trees, rocks are GPU-instanced (up to 22k blades in one draw call).
 - **Adaptive** — a built-in quality controller watches FPS and scales instance counts and render resolution automatically.
 
 ## Features
 
+- Original Bloomwind title/valley paintings extracted from the installer, optimized to WebP and used as the menu parallax and in-world sky band
 - Procedural painterly terrain with value-noise height field, two-tone lighting and distance haze
 - GPU-instanced grass with per-blade wind sway (vertex shader)
 - Instanced trees and low-poly rocks scattered on the exact terrain height field

@@ -5,8 +5,11 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--deep);color:var(
 .hidden{display:none!important}
 
 .overlay{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;
-  background:linear-gradient(180deg,rgba(10,18,22,.30),rgba(10,18,22,.62));backdrop-filter:blur(7px);
-  padding:20px;overflow:auto}
+  padding:20px;overflow:auto;
+  background:linear-gradient(180deg,rgba(10,18,22,.22),rgba(10,18,22,.60)),var(--menu-art) center/cover no-repeat;
+  animation:parallax 26s ease-in-out infinite alternate}
+@keyframes parallax{from{background-position:center 42%}to{background-position:center 58%}}
+.overlay::before{content:'';position:absolute;inset:0;backdrop-filter:blur(3px);z-index:-1}
 .menu-card{width:min(560px,94vw);padding:38px 42px;border-radius:18px;
   background:var(--panel);border:1px solid rgba(233,217,168,.22);
   box-shadow:0 30px 90px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.06)}

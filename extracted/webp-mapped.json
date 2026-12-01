@@ -1,0 +1,261 @@
+[
+  {
+    "file": "img_018_VP8L_2059172.webp",
+    "size": 2059172,
+    "off": 116549928,
+    "path": "res://.godot/imported/title_near.webp",
+    "dist": 178
+  },
+  {
+    "file": "img_011_VP8L_1928838.webp",
+    "size": 1928838,
+    "off": 113142600,
+    "path": "res://.godot/imported/compass.svg",
+    "dist": 177
+  },
+  {
+    "file": "img_026_VP8L_1108392.webp",
+    "size": 1108392,
+    "off": 142284728,
+    "path": "(unmapped)",
+    "dist": null
+  },
+  {
+    "file": "img_012_VP8L_1027844.webp",
+    "size": 1027844,
+    "off": 115071720,
+    "path": "res://.godot/imported/valley_dawn.webp",
+    "dist": 178
+  },
+  {
+    "file": "img_019_VP8L_624166.webp",
+    "size": 624166,
+    "off": 118609112,
+    "path": "(unmapped)",
+    "dist": null
+  },
+  {
+    "file": "img_013_VP8L_321264.webp",
+    "size": 321264,
+    "off": 116099576,
+    "path": "(unmapped)",
+    "dist": null
+  },
+  {
+    "file": "img_005_VP8L_239146.webp",
+    "size": 239146,
+    "off": 112035544,
+    "path": "res://.godot/imported/icon_wallpaper.png",
+    "dist": 178
+  },
+  {
+    "file": "img_020_VP8L_169254.webp",
+    "size": 169254,
+    "off": 119233290,
+    "path": "(unmapped)",
+    "dist": null
+  },
+  {
+    "file": "img_027_VP8L_103010.webp",
+    "size": 103010,
+    "off": 172918392,
+    "path": "(unmapped)",
+    "dist": null
+  },
+  {
+    "file": "img_014_VP8L_92458.webp",
+    "size": 92458,
+    "off": 116420852,
+    "path": "(unmapped)",
+    "dist": null
+  },
+  {
+    "file": "img_029_VP8L_67580.webp",
+    "size": 67580,
+    "off": 188367560,
+    "path": "res://.godot/imported/button_glass.png",
+    "dist": 177
+  },
+  {
+    "file": "img_007_VP8L_47660.webp",
+    "size": 47660,
+    "off": 112313432,
+    "path": "res://.godot/imported/plank.png",
+    "dist": 177
+  },
+  {
+    "file": "img_021_VP8L_44340.webp",
+    "size": 44340,
+    "off": 119402556,
+    "path": "(unmapped)",
+    "dist": null
+  },
+  {
+    "file": "img_006_VP8L_38178.webp",
+    "size": 38178,
+    "off": 112274968,
+    "path": "res://.godot/imported/paper.png",
+    "dist": 177
+  },
+  {
+    "file": "img_015_VP8L_26066.webp",
+    "size": 26066,
+    "off": 116513322,
+    "path": "(unmapped)",
+    "dist": null
+  },
+  {
+    "file": "img_030_VP8L_20088.webp",
+    "size": 20088,
+    "off": 188435416,
+    "path": "res://.godot/imported/disc.png",
+    "dist": 177
+  },
+  {
+    "file": "img_028_VP8L_12770.webp",
+    "size": 12770,
+    "off": 188354504,
+    "path": "(unmapped)",
+    "dist": null
+  },
+  {
+    "file": "img_004_VP8L_12618.webp",
+    "size": 12618,
+    "off": 112022648,
+    "path": "res://.godot/imported/icon_view.png",
+    "dist": 177
+  },
+  {
+    "file": "img_022_VP8L_11430.webp",
+    "size": 11430,
+    "off": 119446908,
+    "path": "(unmapped)",
+    "dist": null
+  },
+  {
+    "file": "img_033_VP8L_11376.webp",
+    "size": 11376,
+    "off": 188476584,
+    "path": "res://.godot/imported/icon_downpour.png",
+    "dist": 177
+  },
+  {
+    "file": "img_003_VP8L_11266.webp",
+    "size": 11266,
+    "off": 112011096,
+    "path": "res://.godot/imported/icon_sun.png",
+    "dist": 178
+  },
+  {
+    "file": "img_000_VP8L_11088.webp",
+    "size": 11088,
+    "off": 111967928,
+    "path": "(unmapped)",
+    "dist": null
+  },
+  {
+    "file": "img_032_VP8L_10784.webp",
+    "size": 10784,
+    "off": 188465528,
+    "path": "res://.godot/imported/icon_cloud.png",
+    "dist": 178
+  },
+  {
+    "file": "img_034_VP8L_10726.webp",
+    "size": 10726,
+    "off": 188488232,
+    "path": "res://.godot/imported/icon_flower.png",
+    "dist": 177
+  },
+  {
+    "file": "img_001_VP8L_10372.webp",
+    "size": 10372,
+    "off": 111979288,
+    "path": "res://.godot/imported/icon_settings.png",
+    "dist": 177
+  },
+  {
+    "file": "img_036_VP8L_10360.webp",
+    "size": 10360,
+    "off": 188506376,
+    "path": "res://.godot/imported/icon_menu.png",
+    "dist": 177
+  },
+  {
+    "file": "img_002_VP8L_10190.webp",
+    "size": 10190,
+    "off": 112000632,
+    "path": "(unmapped)",
+    "dist": null
+  },
+  {
+    "file": "img_010_VP8L_9988.webp",
+    "size": 9988,
+    "off": 112372216,
+    "path": "res://.godot/imported/icon_menu.svg",
+    "dist": 177
+  },
+  {
+    "file": "img_031_VP8L_9462.webp",
+    "size": 9462,
+    "off": 188455784,
+    "path": "res://.godot/imported/glass.png",
+    "dist": 178
+  },
+  {
+    "file": "img_024_VP8L_7548.webp",
+    "size": 7548,
+    "off": 119464248,
+    "path": "res://.godot/imported/tag.svg",
+    "dist": 161
+  },
+  {
+    "file": "img_016_VP8L_6960.webp",
+    "size": 6960,
+    "off": 116539400,
+    "path": "(unmapped)",
+    "dist": null
+  },
+  {
+    "file": "img_035_VP8L_6858.webp",
+    "size": 6858,
+    "off": 188499240,
+    "path": "res://.godot/imported/icon_journal.png",
+    "dist": 177
+  },
+  {
+    "file": "img_025_VP8L_5480.webp",
+    "size": 5480,
+    "off": 119472072,
+    "path": "res://.godot/imported/plank.svg",
+    "dist": 177
+  },
+  {
+    "file": "img_008_VP8L_4826.webp",
+    "size": 4826,
+    "off": 112361352,
+    "path": "res://.godot/imported/tag.png",
+    "dist": 161
+  },
+  {
+    "file": "img_023_VP8L_2998.webp",
+    "size": 2998,
+    "off": 119458350,
+    "path": "(unmapped)",
+    "dist": null
+  },
+  {
+    "file": "img_009_VP8L_2224.webp",
+    "size": 2224,
+    "off": 112366456,
+    "path": "res://.godot/imported/disc.svg",
+    "dist": 177
+  },
+  {
+    "file": "img_017_VP8L_2084.webp",
+    "size": 2084,
+    "off": 116546372,
+    "path": "(unmapped)",
+    "dist": null
+  }
+]

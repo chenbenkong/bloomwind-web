@@ -1,0 +1,142 @@
+shader_type spatial;
+render_mode blend_mix, cull_disabled, diffuse_burley, depth_draw_always;
+
+uniform sampler2D scene_depth : hint_depth_texture, filter_nearest, repeat_disable;
+uniform sampler2D screen_colour : hint_screen_texture, filter_linear, repeat_disable;
+// River travel per second in ribbon UVs (one unit spans six metres), at the
+// stream's usual speed: ValleyWater gives each vertex its own share of it
+// (COLOR.r, half the share), faster where it narrows and shallows, slower in
+// its pools (2026-11-21).
+uniform float flow = 0.0;
+// How long (s) each of two copies of the ripples drifts downstream before it
+// fades out and starts again from where it began, the other half a cycle
+// apart (as a flow map does): ripples scrolled on and on at a speed that
+// changes along the stream would smear without end.
+uniform float flow_cycle = 3.0;
+// How much rougher the water is where it runs fastest; and the foam where it
+// runs fast and shallow over something (a boulder, along a bank): from and to
+// how deep (m), how white, how big its flecks (m).
+uniform float rough_water = 0.6;
+uniform vec2 foam_depth = vec2(0.03, 0.22);
+uniform float foam = 0.6;
+uniform float foam_size = 0.4;
+uniform vec3 absorption = vec3(0.05, 0.018, 0.014);
+varying vec3 world_pos;
+
+uniform vec4 shallow_color : source_color = vec4(0.20, 0.665, 0.635, 1.0);
+uniform vec4 mid_color : source_color = vec4(0.065, 0.395, 0.515, 1.0);
+uniform vec4 deep_color : source_color = vec4(0.040, 0.205, 0.325, 1.0);
+
+float hash(vec2 point) {
+	vec3 value = fract(vec3(point.xyx) * 0.1031);
+	value += dot(value, value.yzx + 33.33);
+	return fract((value.x + value.y) * value.z);
+}
+
+vec2 wave_gradient(vec2 point) {
+	float angle = hash(point) * 6.283185;
+	return vec2(cos(angle), sin(angle));
+}
+
+vec3 wave_noise(vec2 point) {
+	vec2 cell = floor(point);
+	vec2 offset = fract(point);
+	vec2 blend = offset * offset * offset * (offset * (offset * 6.0 - 15.0) + 10.0);
+	vec2 slope = 30.0 * offset * offset * (offset - 1.0) * (offset - 1.0);
+	vec2 bottom_left = wave_gradient(cell);
+	vec2 bottom_right = wave_gradient(cell + vec2(1.0, 0.0));
+	vec2 top_left = wave_gradient(cell + vec2(0.0, 1.0));
+	vec2 top_right = wave_gradient(cell + vec2(1.0, 1.0));
+	vec4 corners = vec4(dot(bottom_left, offset), dot(bottom_right, offset - vec2(1.0, 0.0)),
+		dot(top_left, offset - vec2(0.0, 1.0)), dot(top_right, offset - vec2(1.0, 1.0)));
+	float height = mix(mix(corners.x, corners.y, blend.x), mix(corners.z, corners.w, blend.x), blend.y);
+	vec2 gradient = mix(mix(bottom_left, bottom_right, blend.x), mix(top_left, top_right, blend.x), blend.y);
+	gradient += slope * vec2(mix(corners.y - corners.x, corners.w - corners.z, blend.y),
+		mix(corners.z - corners.x, corners.w - corners.y, blend.x));
+	return vec3(height, gradient);
+}
+
+void vertex() {
+	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+// The ripples' slope at `point` (ribbon UVs times six): broad swells and fine
+// ripples across them (`broad` keeps the swells' noise for the glints, `detail`
+// how much fine ripple is drawn), smoothed away where they would shimmer.
+vec2 ripples(vec2 point, out vec3 broad, out float detail) {
+	mat2 turn = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8));
+	vec2 detail_uv = turn * point * 1.85 + vec2(0.12, 0.07) * TIME;
+	detail = 1.0 - smoothstep(0.06, 0.35, length(fwidth(detail_uv)));
+	broad = wave_noise(point * 0.42 - vec2(0.065, 0.043) * TIME);
+	vec3 fine = wave_noise(detail_uv);
+	vec2 slope = broad.yz * 0.072 + transpose(turn) * fine.yz * 0.045 * detail;
+	return slope * (1.0 - smoothstep(0.3, 1.8, length(fwidth(point * 0.42))));
+}
+
+vec3 bed_position(vec2 uv, mat4 inv_projection, mat4 inv_view) {
+	float raw = texture(scene_depth, uv).r;
+	float z = mix(CLIP_SPACE_FAR, 1.0, raw);
+	vec4 view_pos = inv_projection * vec4(uv * 2.0 - 1.0, z, 1.0);
+	return (inv_view * vec4(view_pos.xyz / view_pos.w, 1.0)).xyz;
+}
+
+void fragment() {
+	float eye_distance = length(VERTEX);
+	vec3 broad;
+	float detail;
+	vec2 slope;
+	// This stretch's share of the usual speed (the lake: none).
+	float share = flow > 0.0 ? COLOR.r * 2.0 : 0.0;
+	if (flow > 0.0) {
+		float phase_a = fract(TIME / flow_cycle);
+		float phase_b = fract(TIME / flow_cycle + 0.5);
+		float weight = 1.0 - abs(2.0 * phase_a - 1.0);
+		vec3 broad_b;
+		float detail_b;
+		vec2 slope_a = ripples((UV - vec2(0.0, phase_a * flow_cycle * flow * share)) * 6.0, broad, detail);
+		vec2 slope_b = ripples((UV - vec2(0.0, phase_b * flow_cycle * flow * share)) * 6.0 + vec2(5.3, 2.9), broad_b, detail_b);
+		slope = mix(slope_b, slope_a, weight) * (1.0 + rough_water * smoothstep(0.9, 1.6, share));
+		broad = mix(broad_b, broad, weight);
+	} else {
+		slope = ripples(UV * 6.0, broad, detail);
+	}
+	if (flow > 0.0) {
+		vec2 downstream = normalize(UV2 * 2.0 - 1.0);
+		slope = vec2(-downstream.y, downstream.x) * slope.x + downstream * slope.y;
+	}
+	vec3 normal = normalize(vec3(-slope.x, 1.0, -slope.y));
+	NORMAL = normalize((VIEW_MATRIX * vec4(normal, 0.0)).xyz);
+
+	vec3 bed = bed_position(SCREEN_UV, INV_PROJECTION_MATRIX, INV_VIEW_MATRIX);
+	float column = clamp(world_pos.y - bed.y, 0.0, 7.4);
+	vec2 below_uv = SCREEN_UV;
+	float near_view = 1.0 - smoothstep(12.0, 65.0, eye_distance);
+	if (near_view > 0.0) {
+		vec2 bend = (VIEW_MATRIX * vec4(-slope.x, 0.0, -slope.y, 0.0)).xy * vec2(1.0, -1.0);
+		vec2 bent = clamp(SCREEN_UV + bend * 0.25 * min(column, 1.0) * near_view / max(eye_distance * 0.68, 0.5), vec2(0.001), vec2(0.999));
+		vec3 bent_bed = bed_position(bent, INV_PROJECTION_MATRIX, INV_VIEW_MATRIX);
+		if (bent_bed.y < world_pos.y - 0.005) {
+			below_uv = bent;
+			bed = bent_bed;
+		}
+	}
+	vec3 below = texture(screen_colour, below_uv).rgb;
+	column = clamp(world_pos.y - bed.y, 0.0, 7.4);
+	float light_path = column + min(distance(bed, world_pos), 22.0);
+	vec3 transmit = exp(-absorption * near_view * light_path);
+	float haze = mix(0.18 + 0.78 * (1.0 - exp(-0.6 * column)), 1.0 - 0.95 * exp(-0.62 * column), near_view);
+	vec3 body = mix(shallow_color.rgb, mid_color.rgb, smoothstep(0.12, 2.4, column));
+	body = mix(body, deep_color.rgb, smoothstep(2.4, 7.4, column));
+	float far_view = smoothstep(20.0, 95.0, eye_distance);
+	float glint = smoothstep(0.22, 0.49, broad.x) * detail * 0.012;
+	// Foam where it runs shallow over something, in flecks carried downstream:
+	// more the faster it runs (in a slow pool, along a gravel bar, hardly any).
+	float flecks = smoothstep(0.1, 0.42, wave_noise((UV * 6.0 - vec2(0.0, TIME * flow * share * 1.4)) / foam_size).x);
+	float froth = (1.0 - smoothstep(foam_depth.x, foam_depth.y, column)) * smoothstep(0.004, 0.03, column)
+		* flecks * foam * (0.2 + 0.8 * smoothstep(0.85, 1.5, share)) * (1.0 - far_view * 0.6);
+	ALBEDO = mix(body * haze, vec3(0.93, 0.96, 0.97), froth);
+	EMISSION = (below * transmit * (1.0 - haze) + body * haze * 0.035 + vec3(glint)) * (1.0 - froth);
+	ROUGHNESS = mix(mix(0.30, 0.49, far_view), 0.8, froth);
+	SPECULAR = mix(0.18, 0.33, haze);
+	ALPHA = max(smoothstep(0.0, 0.09, column), froth);
+}

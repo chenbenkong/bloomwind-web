@@ -68,7 +68,10 @@ export class Engine {
     this.scene.add(sun);
     this.scene.add(new THREE.HemisphereLight(0xbdd8e0, 0x4a5233, 1.35));
 
-    const sky = buildSky();
+    const loader = new THREE.TextureLoader();
+    const painting = loader.load(import.meta.env.BASE_URL + 'assets/original/title_far.webp');
+    painting.colorSpace = THREE.SRGBColorSpace;
+    const sky = buildSky(painting);
     this.skyMat = sky.material as THREE.ShaderMaterial;
     this.scene.add(sky);
     this.scene.add(makeTerrain());
