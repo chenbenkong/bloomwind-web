@@ -19,15 +19,19 @@ export function buildWater(y = -2.5): THREE.Mesh {
         float w1=n(p*0.06+vec2(uTime*0.05,uTime*0.02));
         float w2=n(p*0.14-vec2(uTime*0.07,0.0));
         float ripple=sin((p.x*0.5+p.y*0.3)+uTime*1.2+w1*6.0)*0.5+0.5;
-        vec3 deep=vec3(0.16,0.34,0.38);
-        vec3 shallow=vec3(0.42,0.62,0.60);
-        vec3 col=mix(deep,shallow,w1*0.7+w2*0.3);
+        // Original Bloomwind water palette (valley_water shader_09), depth-graded by noise.
+        vec3 deep_c=vec3(0.040,0.205,0.325);
+        vec3 mid_c=vec3(0.065,0.395,0.515);
+        vec3 shallow_c=vec3(0.20,0.665,0.635);
+        float depthMix=clamp(w1*0.55+w2*0.45,0.0,1.0);
+        vec3 col=mix(deep_c,mid_c,smoothstep(0.0,0.55,depthMix));
+        col=mix(col,shallow_c,smoothstep(0.55,1.0,depthMix));
         vec3 viewDir=normalize(cameraPosition-vWorld);
         float fres=pow(1.0-max(dot(viewDir,vec3(0.0,1.0,0.0)),0.0),3.0);
-        col=mix(col,vec3(0.68,0.80,0.82),fres*0.6);
+        col=mix(col,vec3(0.93,0.96,0.97),fres*0.6);
         col+=vec3(1.0,0.95,0.78)*pow(ripple,18.0)*0.12;
         float d=length(p-cameraPosition.xz);
-        col=mix(col,vec3(0.66,0.76,0.78),smoothstep(200.0,700.0,d)*0.9);
+        col=mix(col,vec3(0.82,0.88,0.94),smoothstep(200.0,700.0,d)*0.9);
         gl_FragColor=vec4(col,0.9);
       }
     `,

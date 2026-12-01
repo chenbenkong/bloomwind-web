@@ -5,7 +5,7 @@ import { terrainHeight } from '../shaders/noise';
 const SIZE = 900;
 const SEG = 224;
 
-export function makeTerrain(): THREE.Mesh {
+export function makeTerrain(groundMask?: THREE.Texture): THREE.Mesh {
   const geo = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position as THREE.BufferAttribute;
@@ -17,7 +17,8 @@ export function makeTerrain(): THREE.Mesh {
   geo.computeVertexNormals();
 
   const mat = new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uSun: { value: new THREE.Vector3(0.55, 0.72, 0.42).normalize() } },
+    uniforms: { uTime: { value: 0 }, uSun: { value: new THREE.Vector3(0.55, 0.72, 0.42).normalize() },
+      uMask: { value: groundMask ?? null }, uHasMask: { value: groundMask ? 1 : 0 } },
     vertexShader: /* glsl */ `
       varying vec3 vWorld; varying vec3 vNormal;
       ${NOISE}
@@ -33,7 +34,7 @@ export function makeTerrain(): THREE.Mesh {
       }
     `,
     fragmentShader: /* glsl */ `
-      uniform float uTime; uniform vec3 uSun;
+      uniform float uTime; uniform vec3 uSun; uniform sampler2D uMask; uniform int uHasMask;
       varying vec3 vWorld; varying vec3 vNormal;
       ${NOISE}
       void main(){
@@ -55,6 +56,16 @@ export function makeTerrain(): THREE.Mesh {
         vec3 col = mix(meadow, rock, rockMix);
         float snowLine = smoothstep(70.0,105.0,vWorld.y) * smoothstep(0.25,0.5,slope);
         col = mix(col, vec3(0.93,0.94,0.97), snowLine*0.8);
+        if(uHasMask==1){
+          vec2 muv = fract(vWorld.xz/300.0 + 0.5);
+          vec3 gm = texture2D(uMask, muv).rgb;
+          float grassAmt = smoothstep(0.15,0.85,gm.r);
+          col = mix(earth, col, grassAmt);
+          // flower speckles from the mask's green channel, in the original's pink/lilac/white
+          vec3 flowerCol = mix(vec3(0.87,0.65,0.71), vec3(0.73,0.67,0.85), gm.b);
+          float flower = smoothstep(0.62,0.92,gm.g)*0.5;
+          col = mix(col, flowerCol, flower);
+        }
         float path = smoothstep(0.06,0.0,abs(vWorld.x + sin(vWorld.z*0.006)*38.0) - (2.0+ptch*3.0));
         col = mix(col, earth, path*0.72);
         float diff = clamp(dot(n,uSun)*0.5+0.55,0.0,1.0);

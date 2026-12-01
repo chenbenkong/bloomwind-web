@@ -74,7 +74,9 @@ export class Engine {
     const sky = buildSky(painting);
     this.skyMat = sky.material as THREE.ShaderMaterial;
     this.scene.add(sky);
-    this.scene.add(makeTerrain());
+    const mask = loader.load(import.meta.env.BASE_URL + 'assets/original/mask_1024.webp');
+    mask.colorSpace = THREE.SRGBColorSpace;
+    this.scene.add(makeTerrain(mask));
 
     const water = buildWater();
     this.waterMat = water.material as THREE.ShaderMaterial;

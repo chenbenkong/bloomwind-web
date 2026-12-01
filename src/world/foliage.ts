@@ -30,14 +30,20 @@ function makeGrassMaterial(): THREE.ShaderMaterial {
     side:THREE.DoubleSide,
     vertexShader:/* glsl */`
       uniform float uTime; uniform vec2 uWind;
-      varying float vH; varying float vTint; varying float vFog;
+      varying float vH; varying float vTint; varying float vFog; varying float vGust; varying float vGust;
       void main(){
         vec3 p = position;
-        float ph = instanceMatrix[3].x*0.3 + instanceMatrix[3].z*0.21;
-        float sway = sin(uTime*1.6 + ph)*0.16 + sin(uTime*0.7+ph*2.3)*0.08;
-        p.x += uWind.x * p.y * sway;
-        p.z += uWind.y * p.y * sway;
+        // Original Bloomwind wind model (valley_grass shader_00): directional
+        // bend + two-frequency per-blade flutter, scaled by blade height.
+        float ph = instanceMatrix[3].x*1.9 + instanceMatrix[3].z*1.3;
+        vec2 windWay = normalize(uWind + vec2(0.0001));
+        float push = sin(uTime*(2.1 + vTint*1.4) + ph)*0.07;
+        push += sin(uTime*1.7 + ph*1.3)*0.035;
+        vec2 bend = windWay*0.45 + windWay*push;
+        p.x += bend.x * p.y;
+        p.z += bend.y * p.y;
         vec4 world = modelMatrix * instanceMatrix * vec4(p,1.0);
+        vGust = sin(world.x*0.02 + world.z*0.015 - uTime*0.9)*0.5+0.5;
         vH = uv.y; vTint = fract(ph*0.13);
         vFog = length(world.xz - cameraPosition.xz);
         gl_Position = projectionMatrix * viewMatrix * world;
