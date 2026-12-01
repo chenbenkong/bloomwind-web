@@ -17,9 +17,13 @@ export function buildSky(painting?: THREE.Texture): THREE.Mesh {
       float fbm(vec2 p){float v=0.0,a=0.5;for(int i=0;i<4;i++){v+=a*noise(p);p*=2.02;a*=0.5;}return v;}
       void main(){
         float h = clamp(vDir.y*0.5+0.5,0.0,1.0);
-        vec3 horizon = vec3(0.80,0.84,0.80);
-        vec3 zenith = vec3(0.36,0.56,0.66);
-        vec3 col = mix(horizon, zenith, smoothstep(0.42,0.92,h));
+        // Palette from the original Bloomwind sky.gdshader (artist-tuned, daytime).
+        float sunward = clamp(dot(normalize(vDir),uSun)*0.5+0.5,0.0,1.0);
+        vec3 zenith = vec3(0.12,0.30,0.64);
+        vec3 middle = mix(vec3(0.30,0.50,0.78), vec3(0.86,0.84,0.80), sunward*0.35);
+        vec3 horizon = mix(vec3(0.70,0.77,0.86), vec3(0.86,0.84,0.80), sunward);
+        vec3 col = mix(horizon, middle, smoothstep(0.42,0.68,h));
+        col = mix(col, zenith, smoothstep(0.62,0.95,h));
         float sd = max(dot(vDir,uSun),0.0);
         col += vec3(1.0,0.86,0.60) * pow(sd, 90.0) * 1.4;
         col += vec3(1.0,0.82,0.58) * pow(sd, 8.0) * 0.18;

@@ -171,7 +171,6 @@ export class Engine {
     this.clouds.children.forEach((c,i)=>{c.rotation.y+=dt*0.002*(i%2?1:-1);});
 
     this.renderer.render(this.scene,this.camera);
-
     this.fpsAcc+=dt; this.fpsFrames++;
     if(this.fpsAcc>=0.5){ this.fpsShow=Math.round(this.fpsFrames/this.fpsAcc); this.fpsAcc=0;this.fpsFrames=0;
       this.onHud?.({fps:this.fpsShow,speed:Math.round(sp),altitude:Math.round(this.camera.position.y),quality:this.quality,auto:this.autoQuality});

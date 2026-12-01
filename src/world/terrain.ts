@@ -41,12 +41,20 @@ export function makeTerrain(): THREE.Mesh {
         float slope = 1.0 - n.y;
         float ptch = fbm(vWorld.xz*0.03);
         float fine = fbm(vWorld.xz*0.22);
-        vec3 grass = mix(vec3(0.20,0.33,0.22), vec3(0.40,0.50,0.29), ptch);
-        vec3 meadow = mix(grass, vec3(0.55,0.56,0.32), fine*0.45);
-        vec3 earth = mix(vec3(0.34,0.27,0.20), vec3(0.46,0.38,0.27), fine);
-        vec3 rock = mix(vec3(0.34,0.36,0.35), vec3(0.49,0.48,0.43), ptch);
-        float rockMix = smoothstep(0.28,0.62,slope + fbm(vWorld.xz*0.012)*0.25);
+        // Palette from the original Bloomwind valley_ground.gdshader (artist-tuned).
+        vec3 grass_deep=vec3(0.343,0.526,0.285), grass_mid=vec3(0.453,0.625,0.303);
+        vec3 grass_top=vec3(0.574,0.706,0.336), grass_lime=vec3(0.664,0.764,0.412);
+        vec3 grass_sage=vec3(0.542,0.660,0.455);
+        vec3 meadow = mix(grass_deep, grass_mid, ptch);
+        meadow = mix(meadow, grass_top, smoothstep(0.4,0.85,fine));
+        meadow = mix(meadow, grass_lime, smoothstep(0.62,0.95,ptch)*0.45);
+        meadow = mix(meadow, grass_sage, smoothstep(0.5,0.9,fbm(vWorld.xz*0.02))*0.35);
+        vec3 earth = mix(vec3(0.7,0.6,0.5), vec3(0.86,0.8,0.64), fine);
+        vec3 rock = mix(vec3(0.63,0.58,0.63), vec3(0.46,0.46,0.66), ptch);
+        float rockMix = smoothstep(0.30,0.62,slope + fbm(vWorld.xz*0.012)*0.25);
         vec3 col = mix(meadow, rock, rockMix);
+        float snowLine = smoothstep(70.0,105.0,vWorld.y) * smoothstep(0.25,0.5,slope);
+        col = mix(col, vec3(0.93,0.94,0.97), snowLine*0.8);
         float path = smoothstep(0.06,0.0,abs(vWorld.x + sin(vWorld.z*0.006)*38.0) - (2.0+ptch*3.0));
         col = mix(col, earth, path*0.72);
         float diff = clamp(dot(n,uSun)*0.5+0.55,0.0,1.0);

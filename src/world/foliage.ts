@@ -46,9 +46,11 @@ function makeGrassMaterial(): THREE.ShaderMaterial {
     fragmentShader:/* glsl */`
       varying float vH; varying float vTint; varying float vFog;
       void main(){
-        vec3 root = vec3(0.16,0.26,0.16);
-        vec3 tip = mix(vec3(0.52,0.58,0.30), vec3(0.66,0.60,0.34), vTint);
-        vec3 col = mix(root, tip, smoothstep(0.0,1.0,vH));
+        vec3 root = vec3(0.335,0.515,0.305);
+        vec3 body = mix(vec3(0.343,0.526,0.285), vec3(0.453,0.625,0.303), vTint);
+        vec3 tip = mix(vec3(0.574,0.706,0.336), vec3(0.722,0.701,0.450), vTint*0.5);
+        vec3 col = mix(root, body, smoothstep(0.0,0.55,vH));
+        col = mix(col, tip, smoothstep(0.5,1.0,vH));
         col *= 0.82 + 0.34*vH;
         col = mix(col, vec3(0.66,0.76,0.78), smoothstep(120.0, 360.0, vFog)*0.9);
         gl_FragColor = vec4(col,1.0);
