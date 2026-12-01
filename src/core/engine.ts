@@ -76,6 +76,16 @@ export class Engine {
     this.scene.add(sky);
     const mask = loader.load(import.meta.env.BASE_URL + 'assets/original/mask_1024.webp');
     mask.colorSpace = THREE.SRGBColorSpace;
+    // Original baked height map loads async; rebuild terrain when ready.
+    fetch(import.meta.env.BASE_URL + 'assets/original/ground_height.bin').then(r=>r.arrayBuffer()).then(buf=>{
+      const heights = new Uint8Array(buf);
+      if (heights.length === 512*512) {
+        const old = this.scene.getObjectByName('terrain');
+        if (old) { this.scene.remove(old); (old as THREE.Mesh).geometry.dispose(); }
+        const nt = makeTerrain(mask, heights); nt.name='terrain';
+        this.scene.add(nt);
+      }
+    }).catch(()=>{});
     this.scene.add(makeTerrain(mask));
 
     const water = buildWater();

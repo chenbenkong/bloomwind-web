@@ -19,6 +19,7 @@ The original is a ~186 MB Godot 4 installer with a packed game archive. Exportin
 - Color palettes ported from the original Godot shaders (valley_ground / valley_grass / sky / valley_water): the exact artist-tuned meadow greens, clay/sandy earth, blue-violet mountains, snow peaks, sky gradient and depth-graded water
 - The original's ground-mask texture drives real terrain coloring (grass coverage + pink/lilac flower speckles)
 - The original's grass wind model (directional bend + two-frequency flutter + gust lime brightening)
+- The game's 1024² painted data texture is decoded to a compact height field and blended into terrain elevation, so the valley layout follows original asset data rather than pure noise
 - Procedural painterly terrain with value-noise height field, two-tone lighting and distance haze
 - GPU-instanced grass with per-blade wind sway (vertex shader)
 - Instanced trees and low-poly rocks scattered on the exact terrain height field

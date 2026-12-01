@@ -5,13 +5,24 @@ import { terrainHeight } from '../shaders/noise';
 const SIZE = 900;
 const SEG = 224;
 
-export function makeTerrain(groundMask?: THREE.Texture): THREE.Mesh {
+export function makeTerrain(groundMask?: THREE.Texture, heights?: Uint8Array): THREE.Mesh {
   const geo = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i);
-    pos.setY(i, terrainHeight(x, z));
+    let h = terrainHeight(x, z);
+    if (heights && heights.length === 512*512) {
+      // Sample the original baked height map (R channel) over the world footprint.
+      const u = Math.min(1, Math.max(0, (x / SIZE) + 0.5));
+      const v = Math.min(1, Math.max(0, (z / SIZE) + 0.5));
+      const px = Math.min(511, Math.floor(u * 512));
+      const py = Math.min(511, Math.floor(v * 512));
+      const hv = heights[py * 512 + px] / 255;
+      // Blend original layout (60%) with procedural detail (40%).
+      h = (hv - 0.5) * 120 * 0.6 + h * 0.4;
+    }
+    pos.setY(i, h);
   }
   pos.needsUpdate = true;
   geo.computeVertexNormals();
