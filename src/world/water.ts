@@ -1,0 +1,38 @@
+import * as THREE from 'three';
+
+export function buildWater(y = -2.5): THREE.Mesh {
+  const geo = new THREE.PlaneGeometry(1200,1200,1,1);
+  geo.rotateX(-Math.PI/2);
+  const mat = new THREE.ShaderMaterial({
+    transparent:true, depthWrite:false,
+    uniforms:{ uTime:{value:0}, uSun:{value:new THREE.Vector3(0.55,0.72,0.42).normalize()} },
+    vertexShader: /* glsl */ `
+      varying vec3 vWorld;
+      void main(){ vec4 w=modelMatrix*vec4(position,1.0); vWorld=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime; uniform vec3 uSun; varying vec3 vWorld;
+      float h(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+      float n(vec2 p){vec2 i=floor(p),f=fract(p),u=f*f*(3.0-2.0*f);return mix(mix(h(i),h(i+vec2(1,0)),u.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),u.x),u.y);}
+      void main(){
+        vec2 p=vWorld.xz;
+        float w1=n(p*0.06+vec2(uTime*0.05,uTime*0.02));
+        float w2=n(p*0.14-vec2(uTime*0.07,0.0));
+        float ripple=sin((p.x*0.5+p.y*0.3)+uTime*1.2+w1*6.0)*0.5+0.5;
+        vec3 deep=vec3(0.16,0.34,0.38);
+        vec3 shallow=vec3(0.42,0.62,0.60);
+        vec3 col=mix(deep,shallow,w1*0.7+w2*0.3);
+        vec3 viewDir=normalize(cameraPosition-vWorld);
+        float fres=pow(1.0-max(dot(viewDir,vec3(0.0,1.0,0.0)),0.0),3.0);
+        col=mix(col,vec3(0.68,0.80,0.82),fres*0.6);
+        col+=vec3(1.0,0.95,0.78)*pow(ripple,18.0)*0.12;
+        float d=length(p-cameraPosition.xz);
+        col=mix(col,vec3(0.66,0.76,0.78),smoothstep(200.0,700.0,d)*0.9);
+        gl_FragColor=vec4(col,0.9);
+      }
+    `,
+  });
+  const m=new THREE.Mesh(geo,mat);
+  m.position.y=y; m.name='water'; m.frustumCulled=false;
+  return m;
+}

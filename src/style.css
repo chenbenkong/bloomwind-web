@@ -1,0 +1,56 @@
+:root{--ink:#f3ead6;--gold:#e9d9a8;--deep:#101d24;--panel:rgba(16,29,36,.74)}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--deep);color:var(--ink);font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+#app,canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+.hidden{display:none!important}
+
+.overlay{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;
+  background:linear-gradient(180deg,rgba(10,18,22,.30),rgba(10,18,22,.62));backdrop-filter:blur(7px);
+  padding:20px;overflow:auto}
+.menu-card{width:min(560px,94vw);padding:38px 42px;border-radius:18px;
+  background:var(--panel);border:1px solid rgba(233,217,168,.22);
+  box-shadow:0 30px 90px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.06)}
+.menu-card.small{width:min(380px,92vw);text-align:center}
+.eyebrow{font-size:10px;letter-spacing:.42em;color:var(--gold);opacity:.8;margin-bottom:12px}
+.menu-card h1{font:400 clamp(44px,8vw,76px)/1 Georgia,"Songti SC",serif;letter-spacing:.04em;margin:0;color:#f6ecd0;
+  text-shadow:0 2px 22px rgba(233,217,168,.18)}
+.menu-card h2{font:400 30px Georgia,serif;letter-spacing:.12em;margin:0 0 22px;color:var(--gold)}
+.sub{margin:8px 0 20px;font-size:14px;letter-spacing:.34em;color:#b9cbc6}
+.desc{font-size:13px;line-height:1.9;color:#a9bcb8;margin:0 0 28px}
+.primary{display:block;width:100%;padding:14px;border:0;border-radius:9px;cursor:pointer;
+  font:600 15px system-ui;letter-spacing:.24em;color:#1a211b;
+  background:linear-gradient(135deg,#e9d9a8,#cdbb85);transition:transform .15s,filter .15s}
+.primary:hover{transform:translateY(-2px);filter:brightness(1.08)}
+.ghost{display:block;width:100%;margin-top:10px;padding:12px;border:1px solid rgba(233,217,168,.3);border-radius:9px;
+  background:transparent;color:var(--ink);cursor:pointer;letter-spacing:.18em;font-size:13px}
+.ghost:hover{background:rgba(233,217,168,.08)}
+.menu-row{margin-top:18px;text-align:center;font-size:12px;letter-spacing:.12em;color:#9fb2b5}
+.menu-row select,.set-row select{margin-left:10px;background:#1a2b33;color:var(--ink);border:1px solid #ffffff24;
+  border-radius:6px;padding:6px 10px;cursor:pointer;font-size:12px}
+.set-row{display:block;margin-bottom:18px;font-size:13px;letter-spacing:.14em}
+.controls{display:grid;grid-template-columns:1fr 1fr;gap:8px 18px;margin-top:26px;
+  font-size:11px;color:#8fa4a6;letter-spacing:.05em}
+.controls kbd{display:inline-block;min-width:20px;text-align:center;padding:2px 5px;margin-right:3px;
+  border:1px solid #ffffff2a;border-bottom-width:2px;border-radius:4px;background:#ffffff0c;color:#d7e0d8;font:11px monospace}
+
+.hud{position:fixed;inset:0;z-index:10;pointer-events:none}
+.hud-left{position:absolute;top:26px;left:28px}
+.brand{font:400 15px Georgia,serif;letter-spacing:.36em;color:var(--gold);opacity:.85;margin-bottom:16px}
+.readout{display:flex;align-items:baseline;gap:7px;margin:6px 0;font-variant-numeric:tabular-nums}
+.readout span{font-size:9px;letter-spacing:.22em;color:#9fb2b5;width:42px}
+.readout b{font:400 26px Georgia,serif;color:#f3ead6;min-width:48px}
+.readout i{font-size:10px;font-style:normal;color:#9fb2b5}
+.hud-right{position:absolute;top:26px;right:28px;text-align:right}
+.fps{font:400 20px Georgia,serif;color:var(--gold)}
+.quality{font-size:9px;letter-spacing:.2em;color:#9fb2b5;margin-top:3px}
+.crosshair{position:absolute;left:50%;top:50%;width:5px;height:5px;border-radius:50%;
+  border:1px solid rgba(243,234,214,.5);transform:translate(-50%,-50%)}
+.hint{position:absolute;bottom:24px;left:50%;transform:translateX(-50%);
+  font-size:11px;letter-spacing:.1em;color:#c9d6d2;background:rgba(10,18,22,.5);
+  padding:8px 18px;border-radius:20px;transition:opacity 1.2s;white-space:nowrap;max-width:94vw;overflow:hidden}
+.hint.fade{opacity:0}
+.icon-btn{position:absolute;bottom:22px;right:24px;pointer-events:auto;width:38px;height:38px;
+  border-radius:50%;border:1px solid #ffffff30;background:rgba(16,29,36,.6);color:var(--gold);
+  font-size:18px;cursor:pointer;transition:background .15s}
+.icon-btn:hover{background:rgba(233,217,168,.18)}
+@media(max-width:600px){.controls{grid-template-columns:1fr}.menu-card{padding:26px 22px}.hint{font-size:9px}}
