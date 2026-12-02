@@ -27,6 +27,8 @@ export class Engine {
   clock = new THREE.Clock();
   running = false;
   worldReady = false;
+  /** Set when start() is asked for before the world finishes loading. */
+  private wantStart = false;
   quality: QualityLevel;
   autoQuality = true;
   onHud?: (s: HudState) => void;
@@ -92,6 +94,7 @@ export class Engine {
 
       this.worldReady = true;
       this.onReady?.();
+      if (this.wantStart && !this.running) this.start();
       // Loaded after the scene is usable so a slow or failing model can never
       // hold the whole experience at a blank frame.
       void this.addRiderAsync();
@@ -103,6 +106,7 @@ export class Engine {
       this.scene.add(s.mesh);
       this.worldReady = true;
       this.onReady?.();
+      if (this.wantStart && !this.running) this.start();
     }
   }
 
@@ -318,7 +322,14 @@ export class Engine {
     el.addEventListener('touchend',()=>{this.touchId=null;},{passive:true});
   }
 
-  start(){ if(this.running||!this.worldReady)return; this.running=true; this.clock.start(); this.loop(); }
+  start(){
+    this.wantStart = true;
+    if(this.running) return;
+    if(!this.worldReady) return;   // initWorld() will pick this up when ready
+    this.running = true;
+    this.clock.start();
+    this.loop();
+  }
   stop(){ this.running=false; }
 
   private loop = () => {
