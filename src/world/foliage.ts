@@ -25,19 +25,22 @@ function makeBladeGeometry(blades = 26): THREE.BufferGeometry {
   for (let b = 0; b < blades; b++) {
     const r = ((b * 9301 + 49297) % 233280) / 233280;
     const r2 = ((b * 4801 + 9973) % 104729) / 104729;
+    // Blades stand up rather than fanning out: a small lean over most of the
+    // height, the tip curling only in the last third, and a tip that tapers to
+    // nothing so a clump reads as grass and not as a flat green rosette.
     const ang = r * Math.PI * 2;
-    const lean = 0.18 + r2 * 0.30;
-    const height = 0.62 + r * 0.55;
-    const rootW = 0.020 + r2 * 0.014;
+    const lean = 0.05 + r2 * 0.16;
+    const height = 0.42 + r * 0.30;
+    const rootW = 0.016 + r2 * 0.010;
     const dx = Math.cos(ang), dz = Math.sin(ang);
-    const rootX = (r - 0.5) * 0.30, rootZ = (r2 - 0.5) * 0.30;
+    const rootX = (r - 0.5) * 0.20, rootZ = (r2 - 0.5) * 0.20;
     const bladeShade = r2;
     const start = v;
 
     for (let s = 0; s <= SEGS; s++) {
       const t = s / SEGS;
-      const w = rootW * (1 - t) * (1 - t * 0.45);
-      const arc = lean * t * t;
+      const w = rootW * (1 - t * t * 0.98);
+      const arc = lean * t * t * t;
       const cx = rootX + dx * arc, cz = rootZ + dz * arc, cy = height * t;
       const px = -dz * w, pz = dx * w;
       for (let side = 0; side < 2; side++) {
@@ -107,15 +110,20 @@ export function buildFoliage(q: Quality, data: WorldData): {
   );
   gu.grid_origin = { value: [GRID_ORIGIN, GRID_ORIGIN] };
   gu.grid_spacing = { value: GRID_SPACING };
-  gu.cell = { value: 1.6 };
-  gu.reach = { value: 1400 };
-  gu.fade_from = { value: 0.92 };
+  gu.cell = { value: 0.44 };
+  gu.tallness = { value: [0.6, 1.35] };
+  gu.patch_height = { value: 0.81 };
+  gu.reach = { value: 200 };
+  gu.fade_from = { value: 0.75 };
   gu.field_centre = { value: [230, 260] };
   gu.uTime = { value: 0 };
 
   // terrain.json places: the cottages and the bridge sit round (230, 260).
+  // Grass reads as a meadow only when it is dense, so it is packed into a
+  // tight ring round the rider's ground rather than smeared over the valley:
+  // the same 40k clumps over 900 m would be one blade every 64 m^2.
   const CX = 230, CZ = 260;
-  const radius = 900;
+  const radius = 120;
   const grass = scatter(makeBladeGeometry(26), material, q.grass, 1337, (r) => {
     const a = r() * Math.PI * 2;
     const rad = Math.sqrt(r()) * radius;

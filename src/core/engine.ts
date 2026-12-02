@@ -239,7 +239,23 @@ export class Engine {
   }
 
   /** Advance her animation and fly the camera behind her. */
+  /** ?cam=overview pulls the view back to show the whole valley. */
+  private overviewCam = new URLSearchParams(location.search).get('cam') === 'overview';
+
   private updateRider(dt: number) {
+    if (this.overviewCam) {
+      // A fixed bird's-eye station over the village, aimed at the lake so both
+      // ends of the valley are in frame.
+      this.camera.position.set(230, 620, 900);
+      this.camera.lookAt(480, 60, -160);
+      if (this.riderMixer) this.riderMixer.update(dt);
+      if (this.riderRoot) {
+        const ground = sampleHeight(this.world, this.riderPos.x, this.riderPos.z) + 2.0;
+        if (this.riderPos.y < ground) this.riderPos.y = ground;
+        this.riderRoot.position.copy(this.riderPos);
+      }
+      return;
+    }
     if (this.riderMixer) {
       this.riderMixer.update(dt);
     }
@@ -346,6 +362,12 @@ export class Engine {
       this.touchLX=t.clientX;this.touchLY=t.clientY;
     },{passive:true});
     el.addEventListener('touchend',()=>{this.touchId=null;},{passive:true});
+  }
+
+  /** Draw one frame without the flight loop, so the menu has a live backdrop. */
+  public renderIdle() {
+    if (!this.worldReady) return;
+    this.renderer.render(this.scene, this.camera);
   }
 
   start(){

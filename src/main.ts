@@ -37,6 +37,8 @@ let revealed = false;
 const reveal = () => {
   if (revealed) return;
   revealed = true;
+  // Show the valley behind the menu instead of a black plate.
+  engine.renderIdle();
   hideBoot();
 };
 
