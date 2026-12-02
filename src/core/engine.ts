@@ -39,7 +39,9 @@ export class Engine {
   private foliage!: THREE.Group;
   private grassUniforms: Record<string, { value: unknown }>[] = [];
   private world!: WorldData;
-  private rider!: RiderHandle;
+  private riderRoot: THREE.Object3D | null = null;
+  private riderMixer: THREE.AnimationMixer | null = null;
+  private riderPos = new THREE.Vector3(230, 0, 260);
   private depthTarget!: THREE.WebGLRenderTarget;
   private keys = new Set<string>();
   private yaw = Math.PI * 1.18;
@@ -169,38 +171,9 @@ export class Engine {
     this.camera.position.set(startX, Math.max(gy, this.waterLevel) + 190, startZ);
   }
 
-  /** Put the witch on the valley floor at the village, facing down the valley. */
-  private placeRider() {
-    if (!this.rider) return;
-    this.scene.add(this.rider.root);
-    const x = 230, z = 260;
-    const y = sampleHeight(this.world, x, z) + 2.2;
-    this.rider.root.position.set(x, y, z);
-    this.rider.root.rotation.y = Math.PI * 0.75;
-    this.camera.position.set(x + 10, y + 5, z + 10);
-  }
+  /** Put the witch on the valley floor at the village, facing down the valley.
 
-  /** Advance the rider and keep the camera behind her. */
-  private updateRider(dt: number) {
-    if (!this.rider) return;
-    this.rider.mixer.update(dt);
-    const p = this.rider.root.position;
-    if (!(this as any).__diag) {
-      (this as any).__diag = true;
-      const d = document.createElement('pre');
-      d.id = 'diag';
-      d.textContent = 'rider=' + p.x.toFixed(1) + ',' + p.y.toFixed(1) + ',' + p.z.toFixed(1)
-        + ' ground=' + sampleHeight(this.world, p.x, p.z).toFixed(1)
-        + ' cam=' + this.camera.position.x.toFixed(1) + ',' + this.camera.position.y.toFixed(1) + ',' + this.camera.position.z.toFixed(1);
-      d.style.cssText = 'position:fixed;top:0;left:0;z-index:9999;background:#000c;color:#0f0;font:12px monospace;padding:4px';
-      document.body.appendChild(d);
-    }
-    const dir = new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw));
-    this.camera.position.copy(p).addScaledVector(dir, -11).add(new THREE.Vector3(0, 4.5, 0));
-    this.camera.lookAt(p.x, p.y + 1.2, p.z);
-    const gy = sampleHeight(this.world, p.x, p.z) + 2.2;
-    if (Math.abs(p.y - gy) < 40) p.y += (gy - p.y) * Math.min(1, dt * 4);
-  }
+  /** Advance the rider and keep the camera behind her.
 
   /** The witch is cosmetic: load her once the valley is already running. */
   private async addRiderAsync() {
@@ -212,27 +185,75 @@ export class Engine {
       const g = await new GLTFLoader().loadAsync(import.meta.env.BASE_URL + 'assets/models/witch.glb');
       const meshes: THREE.Mesh[] = [];
       g.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) meshes.push(m); });
+      // Trimming an attribute must never re-bind the skin: a SkinnedMesh bound
+      // with the wrong matrix falls back to the bind (standing) pose, which is
+      // exactly how she looked. Keep the loader's own objects and only drop the
+      // attribute the GPU budget cannot afford.
       for (const m of meshes) {
         const geom = m.geometry as THREE.BufferGeometry;
         if (geom.getAttribute('tangent')) geom.deleteAttribute('tangent');
-        if (geom.getAttribute('color')) geom.deleteAttribute('color');
         m.frustumCulled = false;
-        if ((m as unknown as { isSkinnedMesh?: boolean }).isSkinnedMesh) {
-        const old = m as unknown as THREE.SkinnedMesh;
-        const skinned = new THREE.SkinnedMesh(geom, old.material);
-        skinned.bind(old.skeleton, old.bindMatrix);
-        skinned.frustumCulled = false;
-        if (old.parent) { old.parent.add(skinned); old.parent.remove(old); }
-        }
       }
-      const y = sampleHeight(this.world, 460, 420) + 1.0;
-      g.scene.position.set(460, y, 420);
-      g.scene.scale.setScalar(6);
+      // She is the thing the camera follows, so she starts in front of it.
+      const y = sampleHeight(this.world, this.riderPos.x, this.riderPos.z) + 2.0;
+      this.riderPos.setY(y);
+      g.scene.position.copy(this.riderPos);
+      g.scene.scale.setScalar(1.6);
       this.scene.add(g.scene);
-      console.log('witch added, meshes=' + meshes.length + ' clips=' + g.animations.length);
+      this.riderRoot = g.scene;
+
+      // Fly her: the imported kit carries 16 clips (ride, climb, dive, ...).
+      const mixer = new THREE.AnimationMixer(g.scene);
+      const ride = g.animations.find((c) => c.name === 'ride') ?? g.animations[0];
+      if (ride) mixer.clipAction(ride).play();
+      this.riderMixer = mixer;
+      // Step the mixer to a settled pose so the first frame already shows her
+      // riding rather than at the bind pose.
+      for (let i = 0; i < 60; i++) mixer.update(1 / 30);
+
+      // Sit the camera behind and above her.
+      this.yaw = 0;
+      this.pitch = -0.12;
+      console.log('witch added, meshes=' + meshes.length + ' clips=' + g.animations.length
+        + ' riding=' + (ride ? ride.name : 'none'));
     } catch (e) {
       console.error('witch load failed', e);
     }
+  }
+
+  /** Advance her animation and fly the camera behind her. */
+  private updateRider(dt: number) {
+    if (this.riderMixer) {
+      this.riderMixer.update(dt);
+    }
+    const root = this.riderRoot;
+    if (!root) return;
+
+    const dir = new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw));
+    const boost = this.keys.has('ShiftLeft') ? 2.0 : 1.0;
+    const brake = this.keys.has('Space') ? 0.25 : 1.0;
+    const forward = (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0)
+      - (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0);
+    const climb = (this.keys.has('KeyE') ? 1 : 0) - (this.keys.has('KeyQ') ? 1 : 0);
+    const speed = this.speed * boost * brake;
+
+    // She flies; the ground keeps her up.
+    this.riderPos.addScaledVector(dir, speed * dt * forward);
+    this.riderPos.y += climb * speed * dt * 0.6;
+    const lim = WORLD_SIZE * 0.46;
+    this.riderPos.x = Math.max(-lim + 2000, Math.min(lim + 2000, this.riderPos.x));
+    this.riderPos.z = Math.max(-lim + 2000, Math.min(lim + 2000, this.riderPos.z));
+    const ground = sampleHeight(this.world, this.riderPos.x, this.riderPos.z) + 2.0;
+    if (this.riderPos.y < ground) this.riderPos.y = ground;
+
+    root.position.copy(this.riderPos);
+    root.rotation.y = Math.atan2(dir.x, dir.z);
+
+    // Chase camera: behind, above, looking at her shoulders.
+    const back = dir.clone().multiplyScalar(-4.5);
+    const up = new THREE.Vector3(0, 2.0 + Math.sin(this.pitch) * -6, 0);
+    this.camera.position.copy(this.riderPos).add(back).add(up);
+    this.camera.lookAt(this.riderPos.x, this.riderPos.y + 0.6, this.riderPos.z);
   }
 
   private collectGrassUniforms(root: THREE.Object3D) {
@@ -311,34 +332,7 @@ export class Engine {
     const forward=(this.keys.has('KeyW')||this.keys.has('ArrowUp')?1:0)-(this.keys.has('KeyS')||this.keys.has('ArrowDown')?1:0);
     const strafe=(this.keys.has('KeyD')||this.keys.has('ArrowRight')?1:0)-(this.keys.has('KeyA')||this.keys.has('ArrowLeft')?1:0);
     const sp=this.speed*boost*brake;
-    const dir=new THREE.Vector3(Math.sin(this.yaw)*Math.cos(this.pitch), Math.sin(this.pitch), Math.cos(this.yaw)*Math.cos(this.pitch));
-    const right=new THREE.Vector3(Math.cos(this.yaw),0,-Math.sin(this.yaw));
-    this.camera.position.addScaledVector(dir, sp*dt*forward);
-    this.camera.position.addScaledVector(right, sp*dt*strafe*0.7);
-    const climb=(this.keys.has('KeyE')?1:0)-(this.keys.has('KeyQ')?1:0);
-    this.camera.position.y+=climb*sp*dt*0.6;
-
-    // Keep above the baked ground and inside the world.
-    const lim = WORLD_SIZE * 0.46;
-    this.camera.position.x = Math.max(-lim, Math.min(lim, this.camera.position.x));
-    this.camera.position.z = Math.max(-lim, Math.min(lim, this.camera.position.z));
-    if (this.world) {
-      const gy = sampleHeight(this.world, this.camera.position.x, this.camera.position.z) + 4.0;
-      if(this.camera.position.y < gy) this.camera.position.y = gy;
-    }
-    if (this.rider) {
-      const p = this.rider.root.position;
-      p.addScaledVector(dir, sp * dt * forward);
-      p.addScaledVector(right, sp * dt * strafe * 0.7);
-      p.y += climb * sp * dt * 0.6;
-      const gy = sampleHeight(this.world, p.x, p.z) + 2.2;
-      if (p.y < gy) p.y = gy;
-      // Face where she flies.
-      this.rider.root.rotation.y = Math.atan2(dir.x, dir.z);
-      if (forward > 0) this.rider.play(climb > 0 ? "climb" : (climb < 0 ? "dive" : "ride"));
-      else if (strafe !== 0) this.rider.play(strafe > 0 ? "turn_right" : "turn_left");
-      else this.rider.play("hover");
-    }
+    // The rider drives the camera: see updateRider().
     this.updateRider(dt);
 
     // Animate the ported shaders.
