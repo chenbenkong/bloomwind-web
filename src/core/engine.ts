@@ -3,6 +3,8 @@ import { buildTerrain } from '../world/terrain';
 import { buildSky, type SkyHandle } from '../world/sky';
 import { buildWater, updateWaterCamera, type WaterHandle } from '../world/water';
 import { loadWorldData, sampleHeight, type WorldData, WORLD_SIZE } from '../world/worlddata';
+import { loadRider, type RiderHandle } from '../world/rider';
+import { loadProps } from '../world/props';
 import { buildMeadowCloudMaterial } from '../shaders/meadow_cloud';
 import { buildFoliage, type Quality } from '../world/foliage';
 
@@ -36,6 +38,7 @@ export class Engine {
   private foliage!: THREE.Group;
   private grassUniforms: Record<string, { value: unknown }>[] = [];
   private world!: WorldData;
+  private rider!: RiderHandle;
   private depthTarget!: THREE.WebGLRenderTarget;
   private keys = new Set<string>();
   private yaw = Math.PI * 0.75;
@@ -80,6 +83,9 @@ export class Engine {
     try {
       this.world = await loadWorldData();
       this.buildWorld();
+      const props = await loadProps(this.world);
+      this.scene.add(props.group);
+      console.log('props loaded:', props.stats.loaded.join(', '), '| instances:', props.stats.instances, '| failed:', props.stats.failed.join(',') || 'none');
       this.worldReady = true;
       this.onReady?.();
     } catch (e) {
@@ -154,6 +160,39 @@ export class Engine {
     const startX = 230, startZ = 260;
     const gy = sampleHeight(this.world, startX, startZ);
     this.camera.position.set(startX, Math.max(gy, this.waterLevel) + 2.0, startZ);
+  }
+
+  /** Put the witch on the valley floor at the village, facing down the valley. */
+  private placeRider() {
+    if (!this.rider) return;
+    this.scene.add(this.rider.root);
+    const x = 230, z = 260;
+    const y = sampleHeight(this.world, x, z) + 2.2;
+    this.rider.root.position.set(x, y, z);
+    this.rider.root.rotation.y = Math.PI * 0.75;
+    this.camera.position.set(x + 10, y + 5, z + 10);
+  }
+
+  /** Advance the rider and keep the camera behind her. */
+  private updateRider(dt: number) {
+    if (!this.rider) return;
+    this.rider.mixer.update(dt);
+    const p = this.rider.root.position;
+    if (!(this as any).__diag) {
+      (this as any).__diag = true;
+      const d = document.createElement('pre');
+      d.id = 'diag';
+      d.textContent = 'rider=' + p.x.toFixed(1) + ',' + p.y.toFixed(1) + ',' + p.z.toFixed(1)
+        + ' ground=' + sampleHeight(this.world, p.x, p.z).toFixed(1)
+        + ' cam=' + this.camera.position.x.toFixed(1) + ',' + this.camera.position.y.toFixed(1) + ',' + this.camera.position.z.toFixed(1);
+      d.style.cssText = 'position:fixed;top:0;left:0;z-index:9999;background:#000c;color:#0f0;font:12px monospace;padding:4px';
+      document.body.appendChild(d);
+    }
+    const dir = new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw));
+    this.camera.position.copy(p).addScaledVector(dir, -11).add(new THREE.Vector3(0, 4.5, 0));
+    this.camera.lookAt(p.x, p.y + 1.2, p.z);
+    const gy = sampleHeight(this.world, p.x, p.z) + 2.2;
+    if (Math.abs(p.y - gy) < 40) p.y += (gy - p.y) * Math.min(1, dt * 4);
   }
 
   private collectGrassUniforms(root: THREE.Object3D) {
@@ -247,7 +286,20 @@ export class Engine {
       const gy = sampleHeight(this.world, this.camera.position.x, this.camera.position.z) + 4.0;
       if(this.camera.position.y < gy) this.camera.position.y = gy;
     }
-    this.camera.lookAt(this.camera.position.clone().add(dir));
+    if (this.rider) {
+      const p = this.rider.root.position;
+      p.addScaledVector(dir, sp * dt * forward);
+      p.addScaledVector(right, sp * dt * strafe * 0.7);
+      p.y += climb * sp * dt * 0.6;
+      const gy = sampleHeight(this.world, p.x, p.z) + 2.2;
+      if (p.y < gy) p.y = gy;
+      // Face where she flies.
+      this.rider.root.rotation.y = Math.atan2(dir.x, dir.z);
+      if (forward > 0) this.rider.play(climb > 0 ? "climb" : (climb < 0 ? "dive" : "ride"));
+      else if (strafe !== 0) this.rider.play(strafe > 0 ? "turn_right" : "turn_left");
+      else this.rider.play("hover");
+    }
+    this.updateRider(dt);
 
     // Animate the ported shaders.
     this.sky.uniforms.weather_clock.value = t;

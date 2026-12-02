@@ -131,7 +131,7 @@ export function buildFoliage(q: Quality, data: WorldData): {
   trunk.translate(0, 1.3, 0);
   const merged = mergeGeometries([canopy, trunk]);
   const treeMat = new THREE.MeshLambertMaterial({ color: 0x5b7a3a });
-  const trees = scatter(merged, treeMat, q.trees, 99, (r) => {
+  const trees = scatter(merged, treeMat, 0, 99, (r) => {
     const a = r() * Math.PI * 2;
     const rad = 300 + r() * 1400;
     return { x: CX + Math.cos(a) * rad, z: CZ + Math.sin(a) * rad, s: 0.7 + r() * 1.6, ry: r() * 6.283 };
@@ -142,7 +142,7 @@ export function buildFoliage(q: Quality, data: WorldData): {
   const rockGeo = new THREE.DodecahedronGeometry(1.1, 0);
   rockGeo.scale(1.0, 0.62, 0.85);
   const rockMat = new THREE.MeshLambertMaterial({ color: 0x8a8278 });
-  const rocks = scatter(rockGeo, rockMat, q.rocks, 555, (r) => {
+  const rocks = scatter(rockGeo, rockMat, 0, 555, (r) => {
     const a = r() * Math.PI * 2;
     const rad = Math.sqrt(r()) * radius;
     return { x: CX + Math.cos(a) * rad, z: CZ + Math.sin(a) * rad, s: 0.5 + r() * 1.4, ry: r() * 6.283 };
