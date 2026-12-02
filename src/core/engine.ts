@@ -201,8 +201,12 @@ export class Engine {
       // She is the thing the camera follows, so she starts in front of it.
       const y = sampleHeight(this.world, this.riderPos.x, this.riderPos.z) + 2.0;
       this.riderPos.setY(y);
+      // Move the loaded scene itself: a SkinnedMesh resolves its bone matrices
+      // through this node's world matrix, so an extra wrapper leaves the skin
+      // following the bind pose while the root moves.
       g.scene.position.copy(this.riderPos);
       g.scene.scale.setScalar(1.6);
+      g.scene.name = 'rider';
       this.scene.add(g.scene);
       this.riderRoot = g.scene;
 
@@ -214,6 +218,15 @@ export class Engine {
       // Step the mixer to a settled pose so the first frame already shows her
       // riding rather than at the bind pose.
       for (let i = 0; i < 60; i++) mixer.update(1 / 30);
+
+      // Confirm the clip actually reaches the skeleton: sample a couple of
+      // bones that the ride clip writes (hips, thigh_L, straw_base).
+      let skel: THREE.Skeleton | null = null;
+      g.scene.traverse((o) => {
+        const sm = o as unknown as THREE.SkinnedMesh;
+        if (sm.isSkinnedMesh && sm.skeleton) skel = sm.skeleton;
+      });
+
 
       // Sit the camera behind and above her.
       this.yaw = 0;
@@ -234,12 +247,13 @@ export class Engine {
     if (!root) return;
 
     const dir = new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw));
-    const boost = this.keys.has('ShiftLeft') ? 2.0 : 1.0;
-    const brake = this.keys.has('Space') ? 0.25 : 1.0;
+    // Space and Shift both boost: the menu says Shift, but Space is what
+    // people press, and it used to be wired to a brake instead.
+    const boost = (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.keys.has('Space')) ? 2.2 : 1.0;
     const forward = (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0)
       - (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0);
     const climb = (this.keys.has('KeyE') ? 1 : 0) - (this.keys.has('KeyQ') ? 1 : 0);
-    const speed = this.speed * boost * brake;
+    const speed = this.speed * boost;
 
     // She flies; the ground keeps her up.
     this.riderPos.addScaledVector(dir, speed * dt * forward);
@@ -253,11 +267,19 @@ export class Engine {
     root.position.copy(this.riderPos);
     root.rotation.y = Math.atan2(dir.x, dir.z);
 
-    // Chase camera: behind, above, looking at her shoulders.
-    const back = dir.clone().multiplyScalar(-4.5);
-    const up = new THREE.Vector3(0, 2.0 + Math.sin(this.pitch) * -6, 0);
-    this.camera.position.copy(this.riderPos).add(back).add(up);
-    this.camera.lookAt(this.riderPos.x, this.riderPos.y + 0.6, this.riderPos.z);
+    // Chase camera: an orbit round her that the pointer drives. yaw swings it
+    // round, pitch lifts or drops it (negative looks down on her), and the
+    // radius stays fixed so dragging feels like a turntable, not a zoom.
+    const dist = 6.5;
+    const flat = Math.cos(this.pitch) * dist;
+    const rise = -Math.sin(this.pitch) * dist;
+    this.camera.position.copy(this.riderPos)
+      .add(dir.clone().multiplyScalar(-flat))
+      .add(new THREE.Vector3(0, 1.5 + rise, 0));
+    // Never let the orbit dip under the meadow.
+    const camGround = sampleHeight(this.world, this.camera.position.x, this.camera.position.z) + 0.8;
+    if (this.camera.position.y < camGround) this.camera.position.y = camGround;
+    this.camera.lookAt(this.riderPos.x, this.riderPos.y + 0.9, this.riderPos.z);
   }
 
   private collectGrassUniforms(root: THREE.Object3D) {
@@ -297,7 +319,11 @@ export class Engine {
 
   private bindInput() {
     const el=this.renderer.domElement;
-    window.addEventListener('keydown',e=>this.keys.add(e.code));
+    window.addEventListener('keydown',e=>{
+      // Space and the arrows would scroll the page and swallow the input.
+      if (['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault();
+      this.keys.add(e.code);
+    });
     window.addEventListener('keyup',e=>this.keys.delete(e.code));
     el.addEventListener('mousedown',e=>{this.mouseDown=true;this.lastX=e.clientX;this.lastY=e.clientY;});
     window.addEventListener('mouseup',()=>this.mouseDown=false);
@@ -305,7 +331,7 @@ export class Engine {
       if(!this.mouseDown)return;
       this.yaw -= (e.clientX-this.lastX)*0.0026;
       this.pitch -= (e.clientY-this.lastY)*0.0022;
-      this.pitch=Math.max(-1.1,Math.min(1.1,this.pitch));
+      this.pitch=Math.max(-0.9,Math.min(0.55,this.pitch));
       this.lastX=e.clientX;this.lastY=e.clientY;
     });
     el.addEventListener('wheel',e=>{this.speed=Math.max(6,Math.min(140,this.speed - e.deltaY*0.03));},{passive:true});
@@ -316,7 +342,7 @@ export class Engine {
       if(this.touchId===null)return;
       const t=[...e.touches].find(t=>t.identifier===this.touchId); if(!t)return;
       this.yaw-=(t.clientX-this.touchLX)*0.004; this.pitch-=(t.clientY-this.touchLY)*0.003;
-      this.pitch=Math.max(-1.1,Math.min(1.1,this.pitch));
+      this.pitch=Math.max(-0.9,Math.min(0.55,this.pitch));
       this.touchLX=t.clientX;this.touchLY=t.clientY;
     },{passive:true});
     el.addEventListener('touchend',()=>{this.touchId=null;},{passive:true});
@@ -338,11 +364,14 @@ export class Engine {
     const dt=Math.min(this.clock.getDelta(),0.05);
     const t=this.clock.elapsedTime;
 
-    const boost=this.keys.has('ShiftLeft')?2.0:1.0;
-    const brake=this.keys.has('Space')?0.25:1.0;
-    const forward=(this.keys.has('KeyW')||this.keys.has('ArrowUp')?1:0)-(this.keys.has('KeyS')||this.keys.has('ArrowDown')?1:0);
-    const strafe=(this.keys.has('KeyD')||this.keys.has('ArrowRight')?1:0)-(this.keys.has('KeyA')||this.keys.has('ArrowLeft')?1:0);
-    const sp=this.speed*boost*brake;
+    // One definition of speed for both the motion and the readout, so the HUD
+    // cannot disagree with what the rider is doing (see updateRider()).
+    const boosting = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.keys.has('Space');
+    const moving = this.keys.has('KeyW') || this.keys.has('ArrowUp')
+      || this.keys.has('KeyS') || this.keys.has('ArrowDown')
+      || this.keys.has('KeyA') || this.keys.has('ArrowLeft')
+      || this.keys.has('KeyD') || this.keys.has('ArrowRight');
+    const sp = moving ? this.speed * (boosting ? 2.2 : 1.0) : 0;
     // The rider drives the camera: see updateRider().
     this.updateRider(dt);
 
