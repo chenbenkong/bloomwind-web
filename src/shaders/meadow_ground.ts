@@ -50,7 +50,7 @@ precision highp float;
 varying vec3 vWorld;
 varying vec3 vNormalW;
 
-uniform vec3 cameraPosition;
+
 uniform float island_wet;
 // Under the shrubs, its darker and lighter patches.
 uniform vec3 field_dark;

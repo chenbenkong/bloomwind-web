@@ -116,7 +116,7 @@ const vertexShader = /* glsl */ `
 
 const fragmentShader = /* glsl */ `
   precision highp float;
-  uniform vec3 cameraPosition;
+  
 
   varying vec3 vTint;
   varying float vBend;

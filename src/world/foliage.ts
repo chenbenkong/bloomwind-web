@@ -95,6 +95,44 @@ function scatter(
   return mesh;
 }
 
+interface LayerSpec {
+  cell: number; reach: number; fadeFrom: number;
+  radius: number; centre: [number, number];
+  distant: boolean; seed: number;
+}
+
+/** One FloraField-style ring of grass, drawn by the ported valley_grass shader. */
+function buildGrassLayer(data: WorldData, count: number, spec: LayerSpec): {
+  mesh: THREE.InstancedMesh;
+  uniforms: Record<string, { value: unknown }>;
+} {
+  const { material, uniforms } = buildGrassMaterial(
+    data.heights, data.heightsSmooth, data.groundMask, data.groundMask,
+    data.detailMap, data.wearMap, spec.distant,
+  );
+  uniforms.grid_origin = { value: [GRID_ORIGIN, GRID_ORIGIN] };
+  uniforms.grid_spacing = { value: GRID_SPACING };
+  uniforms.cell = { value: spec.cell };
+  uniforms.reach = { value: spec.reach };
+  uniforms.fade_from = { value: spec.fadeFrom };
+  uniforms.field_centre = { value: spec.centre };
+  uniforms.uTime = { value: 0 };
+  // The far layer stands taller and wider so it still reads at distance.
+  if (spec.distant) {
+    uniforms.tallness = { value: [1.4, 2.6] };
+    uniforms.widen = { value: 2.6 };
+  }
+
+  const [cx, cz] = spec.centre;
+  const mesh = scatter(makeBladeGeometry(spec.distant ? 10 : 26), material, count, spec.seed, (r) => {
+    const a = r() * Math.PI * 2;
+    const rad = Math.sqrt(r()) * spec.radius;
+    return { x: cx + Math.cos(a) * rad, z: cz + Math.sin(a) * rad, s: 1.0, ry: r() * 6.283 };
+  }, data);
+
+  return { mesh, uniforms: uniforms as unknown as Record<string, { value: unknown }> };
+}
+
 export function buildFoliage(q: Quality, data: WorldData): {
   group: THREE.Group;
   grassUniforms: Record<string, { value: unknown }>[];
@@ -103,34 +141,27 @@ export function buildFoliage(q: Quality, data: WorldData): {
   group.name = 'foliage';
   const uniforms: Record<string, { value: unknown }>[] = [];
 
-  // Grass, drawn by the ported valley_grass.gdshader on the real ground.
-  const { material, uniforms: gu } = buildGrassMaterial(
-    data.heights, data.heightsSmooth, data.groundMask, data.groundMask,
-    data.detailMap, data.wearMap, false,
-  );
-  gu.grid_origin = { value: [GRID_ORIGIN, GRID_ORIGIN] };
-  gu.grid_spacing = { value: GRID_SPACING };
-  gu.cell = { value: 0.44 };
-  gu.tallness = { value: [0.6, 1.35] };
-  gu.patch_height = { value: 0.81 };
-  gu.reach = { value: 200 };
-  gu.fade_from = { value: 0.75 };
-  gu.field_centre = { value: [230, 260] };
-  gu.uTime = { value: 0 };
-
-  // terrain.json places: the cottages and the bridge sit round (230, 260).
-  // Grass reads as a meadow only when it is dense, so it is packed into a
-  // tight ring round the rider's ground rather than smeared over the valley:
-  // the same 40k clumps over 900 m would be one blade every 64 m^2.
+  // Grass in two layers, the way FloraField draws it: a dense near ring that
+  // follows the rider and a sparse far ring that fills the distance. One layer
+  // covering the whole valley at a readable density would need millions of
+  // clumps, and stretching 40k over 900 m left one blade per 64 m^2.
   const CX = 230, CZ = 260;
-  const radius = 120;
-  const grass = scatter(makeBladeGeometry(26), material, q.grass, 1337, (r) => {
-    const a = r() * Math.PI * 2;
-    const rad = Math.sqrt(r()) * radius;
-    return { x: CX + Math.cos(a) * rad, z: CZ + Math.sin(a) * rad, s: 1.0, ry: r() * 6.283 };
-  }, data);
-  group.add(grass);
-  uniforms.push(gu as unknown as Record<string, { value: unknown }>);
+  const nearCount = Math.round(q.grass * 0.82);
+  const farCount = q.grass - nearCount;
+
+  const near = buildGrassLayer(data, nearCount, {
+    cell: 0.5, reach: 90, fadeFrom: 0.55,
+    radius: 85, centre: [CX, CZ], distant: false, seed: 1337,
+  });
+  group.add(near.mesh);
+  uniforms.push(near.uniforms);
+
+  const far = buildGrassLayer(data, farCount, {
+    cell: 2.2, reach: 700, fadeFrom: 0.35,
+    radius: 650, centre: [CX, CZ], distant: true, seed: 7717,
+  });
+  group.add(far.mesh);
+  uniforms.push(far.uniforms);
 
   // Trees: a tapered canopy over a trunk, scattered on the slopes.
   const canopy = new THREE.ConeGeometry(1.6, 5.2, 6, 1);
@@ -152,7 +183,7 @@ export function buildFoliage(q: Quality, data: WorldData): {
   const rockMat = new THREE.MeshLambertMaterial({ color: 0x8a8278 });
   const rocks = scatter(rockGeo, rockMat, 0, 555, (r) => {
     const a = r() * Math.PI * 2;
-    const rad = Math.sqrt(r()) * radius;
+    const rad = Math.sqrt(r()) * 900;
     return { x: CX + Math.cos(a) * rad, z: CZ + Math.sin(a) * rad, s: 0.5 + r() * 1.4, ry: r() * 6.283 };
   }, data);
   group.add(rocks);
