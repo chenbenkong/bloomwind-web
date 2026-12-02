@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { buildTerrain } from '../world/terrain';
 import { buildSky, type SkyHandle } from '../world/sky';
 import { buildWater, updateWaterCamera, type WaterHandle } from '../world/water';
@@ -86,8 +87,12 @@ export class Engine {
       const props = await loadProps(this.world);
       this.scene.add(props.group);
       console.log('props loaded:', props.stats.loaded.join(', '), '| instances:', props.stats.instances, '| failed:', props.stats.failed.join(',') || 'none');
+
       this.worldReady = true;
       this.onReady?.();
+      // Loaded after the scene is usable so a slow or failing model can never
+      // hold the whole experience at a blank frame.
+      void this.addRiderAsync();
     } catch (e) {
       console.error('world build failed', e);
       // A blank sky at least keeps the page alive so the failure is visible.
@@ -195,6 +200,39 @@ export class Engine {
     this.camera.lookAt(p.x, p.y + 1.2, p.z);
     const gy = sampleHeight(this.world, p.x, p.z) + 2.2;
     if (Math.abs(p.y - gy) < 40) p.y += (gy - p.y) * Math.min(1, dt * 4);
+  }
+
+  /** The witch is cosmetic: load her once the valley is already running. */
+  private async addRiderAsync() {
+    // The witch uses six vertex attributes plus three's own skinning inputs,
+    // which is exactly the WebGL1 ceiling of 16 and trips GL_INVALID_OPERATION.
+    // COLOR_0 is unused by her materials and TANGENT only feeds a normal map
+    // she does not have, so both go.
+    try {
+      const g = await new GLTFLoader().loadAsync(import.meta.env.BASE_URL + 'assets/models/witch.glb');
+      const meshes: THREE.Mesh[] = [];
+      g.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) meshes.push(m); });
+      for (const m of meshes) {
+        const geom = m.geometry as THREE.BufferGeometry;
+        if (geom.getAttribute('tangent')) geom.deleteAttribute('tangent');
+        if (geom.getAttribute('color')) geom.deleteAttribute('color');
+        m.frustumCulled = false;
+        if ((m as unknown as { isSkinnedMesh?: boolean }).isSkinnedMesh) {
+        const old = m as unknown as THREE.SkinnedMesh;
+        const skinned = new THREE.SkinnedMesh(geom, old.material);
+        skinned.bind(old.skeleton, old.bindMatrix);
+        skinned.frustumCulled = false;
+        if (old.parent) { old.parent.add(skinned); old.parent.remove(old); }
+        }
+      }
+      const y = sampleHeight(this.world, 460, 420) + 1.0;
+      g.scene.position.set(460, y, 420);
+      g.scene.scale.setScalar(6);
+      this.scene.add(g.scene);
+      console.log('witch added, meshes=' + meshes.length + ' clips=' + g.animations.length);
+    } catch (e) {
+      console.error('witch load failed', e);
+    }
   }
 
   private collectGrassUniforms(root: THREE.Object3D) {
@@ -314,6 +352,18 @@ export class Engine {
     updateWaterCamera(this.water.uniforms, this.camera, this.renderer.domElement.width, this.renderer.domElement.height);
 
     this.renderer.render(this.scene,this.camera);
+    if (!(this as any).__glchk) {
+      (this as any).__glchk = true;
+      const gl = this.renderer.getContext();
+      const err = gl.getError();
+      const px = new Uint8Array(4);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      console.log('GLCHECK err=' + err + ' corner=' + Array.from(px).join('/')
+        + ' attribs=' + gl.getParameter(gl.MAX_VERTEX_ATTRIBS)
+        + ' uniVec=' + gl.getParameter(gl.MAX_VERTEX_UNIFORM_VECTORS)
+        + ' textures=' + this.renderer.info.memory.textures
+        + ' programs=' + this.renderer.info.programs?.length);
+    }
     this.fpsAcc+=dt; this.fpsFrames++;
     if(this.fpsAcc>=0.5){ this.fpsShow=Math.round(this.fpsFrames/this.fpsAcc); this.fpsAcc=0;this.fpsFrames=0;
       this.onHud?.({fps:this.fpsShow,speed:Math.round(sp),altitude:Math.round(this.camera.position.y),quality:this.quality,auto:this.autoQuality});
