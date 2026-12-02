@@ -1,7 +1,11 @@
 :root{--ink:#f3ead6;--gold:#e9d9a8;--deep:#101d24;--panel:rgba(16,29,36,.74)}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--deep);color:var(--ink);font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
-#app,canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+#app{position:fixed;inset:0}
+#stage{position:absolute;inset:0}
+#stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#ui{position:absolute;inset:0;pointer-events:none;z-index:5}
+#ui .overlay{pointer-events:auto}
 .hidden{display:none!important}
 
 .overlay{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;

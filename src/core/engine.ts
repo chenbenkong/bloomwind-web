@@ -3,14 +3,15 @@ import { makeTerrain } from '../world/terrain';
 import { buildFoliage, type Quality } from '../world/foliage';
 import { buildSky, buildClouds } from '../world/sky';
 import { buildWater } from '../world/water';
+import { heightAt } from '../world/height';
 
 export type QualityLevel = 'low' | 'medium' | 'high' | 'ultra';
 
 const QUALITY: Record<QualityLevel, { q: Quality; pixelRatio: number; shadows: boolean }> = {
-  low:    { q:{grass:2600, trees:180, rocks:120}, pixelRatio:0.75, shadows:false },
-  medium: { q:{grass:6500, trees:420, rocks:260}, pixelRatio:1.0,  shadows:false },
-  high:   { q:{grass:13000,trees:820, rocks:480}, pixelRatio:1.5,  shadows:true  },
-  ultra:  { q:{grass:22000,trees:1400,rocks:760}, pixelRatio:2.0,  shadows:true  },
+  low:    { q:{grass:14000, trees:180, rocks:120}, pixelRatio:0.75, shadows:false },
+  medium: { q:{grass:32000, trees:420, rocks:260}, pixelRatio:1.0,  shadows:false },
+  high:   { q:{grass:60000,trees:820, rocks:480}, pixelRatio:1.5,  shadows:true  },
+  ultra:  { q:{grass:100000,trees:1400,rocks:760}, pixelRatio:2.0,  shadows:true  },
 };
 
 export interface HudState { fps:number; speed:number; altitude:number; quality:QualityLevel; auto:boolean }
@@ -21,6 +22,7 @@ export class Engine {
   camera: THREE.PerspectiveCamera;
   clock = new THREE.Clock();
   running = false;
+  worldReady = false;
   quality: QualityLevel;
   autoQuality = true;
   onHud?: (s: HudState) => void;
@@ -54,13 +56,21 @@ export class Engine {
     container.appendChild(this.renderer.domElement);
 
     this.camera = new THREE.PerspectiveCamera(68, container.clientWidth/container.clientHeight, 0.5, 3000);
-    this.camera.position.set(0, 26, 120);
+    this.camera.position.set(0, 0, 120);
     this.scene.fog = new THREE.FogExp2(0x9fb6b8, 0.0016);
 
-    this.buildWorld();
     this.bindInput();
     window.addEventListener('resize', this.resize);
+    this.initWorld();
   }
+
+  private initWorld() {
+    this.buildWorld();
+    this.camera.position.y = Math.max(heightAt(0, 120), this.waterLevel) + 24;
+    this.worldReady = true;
+  }
+
+  private waterLevel = -18;
 
   private buildWorld() {
     const sun = new THREE.DirectionalLight(0xfff0d0, 2.1);
@@ -71,24 +81,22 @@ export class Engine {
     const loader = new THREE.TextureLoader();
     const painting = loader.load(import.meta.env.BASE_URL + 'assets/original/title_far.webp');
     painting.colorSpace = THREE.SRGBColorSpace;
+    // Sample the world to place the waterline under most of the ground.
+    const samples: number[] = [];
+    for (let gx = -8; gx <= 8; gx++) for (let gz = -8; gz <= 8; gz++) {
+      samples.push(heightAt(gx * 40, gz * 40));
+    }
+    samples.sort((a, b) => a - b);
+    this.waterLevel = samples[Math.floor(samples.length * 0.12)] - 2.0;
+
     const sky = buildSky(painting);
     this.skyMat = sky.material as THREE.ShaderMaterial;
     this.scene.add(sky);
     const mask = loader.load(import.meta.env.BASE_URL + 'assets/original/mask_1024.webp');
     mask.colorSpace = THREE.SRGBColorSpace;
-    // Original baked height map loads async; rebuild terrain when ready.
-    fetch(import.meta.env.BASE_URL + 'assets/original/ground_height.bin').then(r=>r.arrayBuffer()).then(buf=>{
-      const heights = new Uint8Array(buf);
-      if (heights.length === 512*512) {
-        const old = this.scene.getObjectByName('terrain');
-        if (old) { this.scene.remove(old); (old as THREE.Mesh).geometry.dispose(); }
-        const nt = makeTerrain(mask, heights); nt.name='terrain';
-        this.scene.add(nt);
-      }
-    }).catch(()=>{});
     this.scene.add(makeTerrain(mask));
 
-    const water = buildWater();
+    const water = buildWater(this.waterLevel);
     this.waterMat = water.material as THREE.ShaderMaterial;
     this.scene.add(water);
 
@@ -148,7 +156,7 @@ export class Engine {
     el.addEventListener('touchend',()=>{this.touchId=null;},{passive:true});
   }
 
-  start(){ if(this.running)return; this.running=true; this.clock.start(); this.loop(); }
+  start(){ if(this.running||!this.worldReady)return; this.running=true; this.clock.start(); this.loop(); }
   stop(){ this.running=false; }
 
   private loop = () => {
@@ -171,8 +179,8 @@ export class Engine {
     const climb=(this.keys.has('KeyE')?1:0)-(this.keys.has('KeyQ')?1:0);
     this.camera.position.y+=climb*sp*dt*0.6;
     // keep above terrain
-    const minY=2.5;
-    if(this.camera.position.y<minY) this.camera.position.y=minY;
+    const groundY = heightAt(this.camera.position.x, this.camera.position.z) + 3.0;
+    if(this.camera.position.y < groundY) this.camera.position.y = groundY;
     this.camera.lookAt(this.camera.position.clone().add(dir));
 
     // animate shaders

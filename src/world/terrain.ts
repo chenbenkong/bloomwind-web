@@ -1,28 +1,17 @@
 import * as THREE from 'three';
 import { HEIGHT, NOISE } from '../shaders/painterly';
-import { terrainHeight } from '../shaders/noise';
+import { heightAt } from './height';
 
 const SIZE = 900;
 const SEG = 224;
 
-export function makeTerrain(groundMask?: THREE.Texture, heights?: Uint8Array): THREE.Mesh {
+export function makeTerrain(groundMask?: THREE.Texture): THREE.Mesh {
   const geo = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i);
-    let h = terrainHeight(x, z);
-    if (heights && heights.length === 512*512) {
-      // Sample the original baked height map (R channel) over the world footprint.
-      const u = Math.min(1, Math.max(0, (x / SIZE) + 0.5));
-      const v = Math.min(1, Math.max(0, (z / SIZE) + 0.5));
-      const px = Math.min(511, Math.floor(u * 512));
-      const py = Math.min(511, Math.floor(v * 512));
-      const hv = heights[py * 512 + px] / 255;
-      // Blend original layout (60%) with procedural detail (40%).
-      h = (hv - 0.5) * 120 * 0.6 + h * 0.4;
-    }
-    pos.setY(i, h);
+    pos.setY(i, heightAt(x, z));
   }
   pos.needsUpdate = true;
   geo.computeVertexNormals();
@@ -37,10 +26,7 @@ export function makeTerrain(groundMask?: THREE.Texture, heights?: Uint8Array): T
       void main(){
         vec3 p = position;
         vWorld = p;
-        float e = 1.6;
-        float hx = terrainHeight(vec2(p.x+e,p.z))-terrainHeight(vec2(p.x-e,p.z));
-        float hz = terrainHeight(vec2(p.x,p.z+e))-terrainHeight(vec2(p.x,p.z-e));
-        vNormal = normalize(vec3(-hx, 2.0*e, -hz));
+        vNormal = normal;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(p,1.0);
       }
     `,
@@ -63,22 +49,21 @@ export function makeTerrain(groundMask?: THREE.Texture, heights?: Uint8Array): T
         meadow = mix(meadow, grass_sage, smoothstep(0.5,0.9,fbm(vWorld.xz*0.02))*0.35);
         vec3 earth = mix(vec3(0.7,0.6,0.5), vec3(0.86,0.8,0.64), fine);
         vec3 rock = mix(vec3(0.63,0.58,0.63), vec3(0.46,0.46,0.66), ptch);
-        float rockMix = smoothstep(0.30,0.62,slope + fbm(vWorld.xz*0.012)*0.25);
+        float rockMix = smoothstep(0.42,0.78,slope + fbm(vWorld.xz*0.012)*0.18);
         vec3 col = mix(meadow, rock, rockMix);
         float snowLine = smoothstep(70.0,105.0,vWorld.y) * smoothstep(0.25,0.5,slope);
         col = mix(col, vec3(0.93,0.94,0.97), snowLine*0.8);
         if(uHasMask==1){
-          vec2 muv = fract(vWorld.xz/300.0 + 0.5);
+          vec2 muv = vWorld.xz/300.0 + 0.5;
           vec3 gm = texture2D(uMask, muv).rgb;
-          float grassAmt = smoothstep(0.15,0.85,gm.r);
-          col = mix(earth, col, grassAmt);
-          // flower speckles from the mask's green channel, in the original's pink/lilac/white
+          // Mask gently varies meadow lushness; it must not turn the valley to dirt.
+          col *= 0.90 + 0.20*smoothstep(0.2,0.8,gm.r);
           vec3 flowerCol = mix(vec3(0.87,0.65,0.71), vec3(0.73,0.67,0.85), gm.b);
-          float flower = smoothstep(0.62,0.92,gm.g)*0.5;
+          float flower = smoothstep(0.72,0.95,gm.g)*0.35;
           col = mix(col, flowerCol, flower);
         }
         float path = smoothstep(0.06,0.0,abs(vWorld.x + sin(vWorld.z*0.006)*38.0) - (2.0+ptch*3.0));
-        col = mix(col, earth, path*0.72);
+        col = mix(col, earth, path*0.55);
         float diff = clamp(dot(n,uSun)*0.5+0.55,0.0,1.0);
         col *= diff;
         col = mix(col*vec3(0.72,0.82,0.86), col*vec3(1.12,1.06,0.92), smoothstep(0.25,0.9,diff));

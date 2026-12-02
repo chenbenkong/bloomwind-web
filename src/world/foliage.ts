@@ -1,22 +1,39 @@
 import * as THREE from 'three';
-import { terrainHeight } from '../shaders/noise';
+import { heightAt } from './height';
 
 export interface Quality { grass: number; trees: number; rocks: number }
 
 function rng(seed:number){ let s=seed>>>0; return ()=>{ s=(s*1664525+1013904223)>>>0; return s/4294967296; }; }
 
 function makeBladeGeometry(): THREE.BufferGeometry {
-  // small crossed quad clump, 3 blades merged into one geometry
-  const g = new THREE.BufferGeometry();
+  // A tuft of 5 thin, curved grass blades. Each blade is a narrow tapered quad
+  // strip (wide at the root, pointed at the tip) with a slight arc, so clumps
+  // read as grass rather than as small cones.
   const pos:number[]=[]; const uvs:number[]=[]; const idx:number[]=[];
-  for(let b=0;b<3;b++){
-    const a=b*Math.PI*2/3 + 0.4;
-    const dx=Math.cos(a)*0.5, dz=Math.sin(a)*0.5;
+  const BLADES=5, SEGS=3;
+  for(let b=0;b<BLADES;b++){
+    const a=(b/BLADES)*Math.PI*2 + 0.7;
+    const lean=0.22+Math.random()*0.16;
+    const height=0.85+Math.random()*0.45;
+    const rootW=0.05+Math.random()*0.02;
+    const dx=Math.cos(a), dz=Math.sin(a);
     const base=pos.length/3;
-    pos.push(-dx*0.5,0,-dz*0.5, dx*0.5,0,dz*0.5, 0,1.0,0);
-    uvs.push(0,0, 1,0, 0.5,1);
-    idx.push(base,base+1,base+2, base+2,base+1,base);
+    for(let s=0;s<=SEGS;s++){
+      const t=s/SEGS;
+      const w=rootW*(1-t)*(1-t*0.5);
+      const arc=lean*t*t;
+      const cx=dx*arc, cz=dz*arc, cy=height*t;
+      // perpendicular in ground plane
+      const px=-dz*w, pz=dx*w;
+      pos.push(cx-px,cy,cz-pz, cx+px,cy,cz+pz);
+      uvs.push(0,t, 1,t);
+    }
+    for(let s=0;s<SEGS;s++){
+      const i0=base+s*2;
+      idx.push(i0,i0+1,i0+2, i0+2,i0+1,i0+3);
+    }
   }
+  const g=new THREE.BufferGeometry();
   g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
   g.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
   g.setIndex(idx);
@@ -30,35 +47,36 @@ function makeGrassMaterial(): THREE.ShaderMaterial {
     side:THREE.DoubleSide,
     vertexShader:/* glsl */`
       uniform float uTime; uniform vec2 uWind;
-      varying float vH; varying float vTint; varying float vFog; varying float vGust; varying float vGust;
+      varying float vH; varying float vTint; varying float vFog; varying float vGust;
       void main(){
         vec3 p = position;
-        // Original Bloomwind wind model (valley_grass shader_00): directional
-        // bend + two-frequency per-blade flutter, scaled by blade height.
         float ph = instanceMatrix[3].x*1.9 + instanceMatrix[3].z*1.3;
+        float tint = fract(ph*0.13);
+        // Original Bloomwind wind model: directional bend + two-frequency flutter.
         vec2 windWay = normalize(uWind + vec2(0.0001));
-        float push = sin(uTime*(2.1 + vTint*1.4) + ph)*0.07;
+        float push = sin(uTime*(2.1 + tint*1.4) + ph)*0.07;
         push += sin(uTime*1.7 + ph*1.3)*0.035;
         vec2 bend = windWay*0.45 + windWay*push;
         p.x += bend.x * p.y;
         p.z += bend.y * p.y;
         vec4 world = modelMatrix * instanceMatrix * vec4(p,1.0);
+        vH = uv.y;
+        vTint = tint;
         vGust = sin(world.x*0.02 + world.z*0.015 - uTime*0.9)*0.5+0.5;
-        vH = uv.y; vTint = fract(ph*0.13);
         vFog = length(world.xz - cameraPosition.xz);
         gl_Position = projectionMatrix * viewMatrix * world;
       }
     `,
     fragmentShader:/* glsl */`
-      varying float vH; varying float vTint; varying float vFog;
+      varying float vH; varying float vTint; varying float vFog; varying float vGust;
       void main(){
         vec3 root = vec3(0.335,0.515,0.305);
-        vec3 body = mix(vec3(0.343,0.526,0.285), vec3(0.453,0.625,0.303), vTint);
-        vec3 tip = mix(vec3(0.574,0.706,0.336), vec3(0.722,0.701,0.450), vTint*0.5);
+        vec3 body = mix(vec3(0.243,0.426,0.185), vec3(0.353,0.525,0.203), vTint);
+        vec3 tip = mix(vec3(0.474,0.606,0.236), vec3(0.622,0.601,0.350), vTint*0.5);
         vec3 col = mix(root, body, smoothstep(0.0,0.55,vH));
         col = mix(col, tip, smoothstep(0.5,1.0,vH));
-        col *= 0.82 + 0.34*vH;
-        col = mix(col, vec3(0.66,0.76,0.78), smoothstep(120.0, 360.0, vFog)*0.9);
+        col = mix(col, vec3(0.664,0.764,0.412)*1.1, vGust*vH*vH*0.39);
+        col = mix(col, vec3(0.82,0.88,0.94), smoothstep(200.0, 460.0, vFog)*0.55);
         gl_FragColor = vec4(col,1.0);
       }
     `,
@@ -71,7 +89,7 @@ function scatter(geo:THREE.BufferGeometry, mat:THREE.Material, count:number, see
   const r=rng(seed); const m=new THREE.Matrix4(); const q=new THREE.Quaternion(); const v=new THREE.Vector3(); const sc=new THREE.Vector3();
   for(let i=0;i<count;i++){
     const p=place(r);
-    const y=terrainHeight(p.x,p.z);
+    const y=heightAt(p.x,p.z);
     q.setFromAxisAngle(new THREE.Vector3(0,1,0),p.ry);
     v.set(p.x,y,p.z); sc.setScalar(p.s);
     m.compose(v,q,sc); mesh.setMatrixAt(i,m);
@@ -85,8 +103,9 @@ export function buildFoliage(q:Quality): { group:THREE.Group; grassMat:THREE.Sha
   const group=new THREE.Group(); group.name='foliage';
   const grassMat=makeGrassMaterial();
   const grass=scatter(makeBladeGeometry(),grassMat,q.grass,1337,()=>{
-    const x=(Math.random()-0.5)*820, z=(Math.random()-0.5)*820;
-    return {x,z,s:0.6+Math.random()*1.1,ry:Math.random()*6.28};
+    const a=Math.random()*Math.PI*2, r=Math.sqrt(Math.random())*150;
+    const x=Math.cos(a)*r, z=Math.sin(a)*r;
+    return {x,z,s:1.0+Math.random()*1.0,ry:Math.random()*6.28};
   });
   group.add(grass);
 
