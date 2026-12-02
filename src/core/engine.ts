@@ -41,8 +41,8 @@ export class Engine {
   private rider!: RiderHandle;
   private depthTarget!: THREE.WebGLRenderTarget;
   private keys = new Set<string>();
-  private yaw = Math.PI * 0.75;
-  private pitch = -0.03;
+  private yaw = Math.PI * 1.18;
+  private pitch = -0.30;
   private speed = 24;
   private mouseDown = false;
   private lastX = 0; private lastY = 0;
@@ -157,9 +157,11 @@ export class Engine {
     // Start above the valley, looking down it.
     // The game's own village ground (terrain.json places): cottages sit at
     // (195..275, 225..310) about 12 m up, the bridge at (95, 205) about 7 m.
-    const startX = 230, startZ = 260;
+    // Frame the three landmarks together: the village (230, 260), the windmill
+    // (-450, -190) and the lake (730, -380) all sit inside this view.
+    const startX = 620, startZ = 760;
     const gy = sampleHeight(this.world, startX, startZ);
-    this.camera.position.set(startX, Math.max(gy, this.waterLevel) + 2.0, startZ);
+    this.camera.position.set(startX, Math.max(gy, this.waterLevel) + 190, startZ);
   }
 
   /** Put the witch on the valley floor at the village, facing down the valley. */

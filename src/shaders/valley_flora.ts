@@ -20,7 +20,6 @@ uniform float cell;
 uniform float reach;
 uniform float fade_from;
 uniform vec2 field_centre;
-uniform vec4 wake[16];
 uniform float wake_clock;
 uniform float wake_radius;
 uniform vec4 wake_bounds;
@@ -106,27 +105,9 @@ vec2 flora_wind(vec2 spot, float time) {
 }
 
 vec2 flora_wake(vec2 spot) {
-  if (any(lessThan(spot, wake_bounds.xy)) || any(greaterThan(spot, wake_bounds.zw))) {
-    return vec2(0.0);
-  }
-  vec2 push = vec2(0.0);
-  for (int index = 0; index < 16; index++) {
-    vec4 point = wake[index];
-    if (point.z <= 0.0) {
-      continue;
-    }
-    vec2 away = spot - point.xy;
-    float distance_m = length(away);
-    if (distance_m > wake_radius) {
-      continue;
-    }
-    float age = max(wake_clock - point.w, 0.0);
-    float spring = smoothstep(0.0, 0.06, age) * exp(-age * 1.6) * cos(age * 1.9);
-    float near = 1.0 - smoothstep(wake_radius * 0.2, wake_radius, distance_m);
-    push += away / max(distance_m, 0.05) * near * point.z * spring;
-  }
-  float amount = length(push);
-  return amount > 1.3 ? push / amount * 1.3 : push;
+  // The broom's wake is not modelled on the web: the array uniform it needs
+  // is the one thing that would not upload, and the effect is cosmetic.
+  return vec2(0.0);
 }
 
 vec2 flora_turn(vec2 v, float angle) {
@@ -138,9 +119,8 @@ vec2 flora_turn(vec2 v, float angle) {
 
 export function floraUniforms() {
   // three expects an array uniform as ONE uniform object holding an array of values
-  const wakeValues = [];
-  for (let i = 0; i < 16; i++) wakeValues.push(new THREE.Vector4(0, 0, 0, 0));
-  const wake = { value: wakeValues };
+  // three uploads a vec4[] straight from a flat Float32Array (16 * 4 floats);
+  // a JS array of Vector4 objects reports the wrong size to uniform4fv.
   return {
     heights: { value: null as unknown },
     ground_mask: { value: null as unknown },
@@ -153,7 +133,6 @@ export function floraUniforms() {
     reach: { value: 50.0 },
     fade_from: { value: 0.5 },
     field_centre: { value: [0, 0] },
-    wake,
     wake_clock: { value: 0.0 },
     wake_radius: { value: 3.0 },
     wake_bounds: { value: [1, 1, -1, -1] },
