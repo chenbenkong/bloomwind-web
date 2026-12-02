@@ -18,12 +18,23 @@ export interface WaterHandle {
 
 export function buildWater(level: number, depthTexture: THREE.Texture | null, sceneColour: THREE.Texture | null): WaterHandle {
   const { material, uniforms } = buildWaterPort(depthTexture, sceneColour);
-  // terrain.json: lake at [730, -380], radius [200, 105].
-  const geo = new THREE.PlaneGeometry(400, 210, 1, 1);
+  // terrain.json: the lake is an ellipse at [730, -380] with radii [200, 105].
+  // A rectangular plane cut the water off in four straight lines, so the sheet
+  // is a disc scaled to that ellipse: the outline is now the lake's own.
+  const geo = new THREE.CircleGeometry(1, 72);
   geo.rotateX(-Math.PI / 2);
+  geo.scale(200, 1, 105);
   // The ribbon UVs the shader scrolls along, and each vertex's flow share.
-  geo.setAttribute('uv2', new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), 2));
-  geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(16).fill(1), 4));
+  const n = geo.attributes.position.count;
+  const uv2 = new Float32Array(n * 2);
+  const col = new Float32Array(n * 4).fill(1);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < n; i++) {
+    uv2[i * 2] = (pos.getX(i) / 200) * 0.5 + 0.5;
+    uv2[i * 2 + 1] = (pos.getZ(i) / 105) * 0.5 + 0.5;
+  }
+  geo.setAttribute('uv2', new THREE.BufferAttribute(uv2, 2));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 4));
 
   uniforms.flow.value = 0.0; // still water on the lake
   const mesh = new THREE.Mesh(geo, material);

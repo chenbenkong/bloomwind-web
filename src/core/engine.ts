@@ -407,6 +407,20 @@ export class Engine {
     // Water needs the camera matrices and the frame size each frame.
     updateWaterCamera(this.water.uniforms, this.camera, this.renderer.domElement.width, this.renderer.domElement.height);
 
+    // The water reads the scene depth to find its bed (column = surface - bed),
+    // which is what gives the shoreline its soft edge. That needs one pass
+    // into the depth target with the water itself hidden, then the visible
+    // pass on top.
+    const wm = this.water?.mesh;
+    if (wm) {
+      wm.visible = false;
+      const prevTarget = this.renderer.getRenderTarget();
+      this.renderer.setRenderTarget(this.depthTarget);
+      this.renderer.clear();
+      this.renderer.render(this.scene, this.camera);
+      this.renderer.setRenderTarget(prevTarget);
+      wm.visible = true;
+    }
     this.renderer.render(this.scene,this.camera);
     if (!(this as any).__glchk) {
       (this as any).__glchk = true;
