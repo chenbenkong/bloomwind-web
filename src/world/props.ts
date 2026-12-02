@@ -132,18 +132,31 @@ export async function loadProps(data: WorldData): Promise<{ group: THREE.Group; 
     if (sails && mill) place(prepared(sails, 1.0), -450, sampleHeight(data, -450, -190) + 9, -190, 1.0);
   }
 
-  // ---- Trees: eight species over the valley slopes ----
+  // ---- Trees: eight species, in stands rather than evenly sprinkled ----
   const trees = await kit('valley_trees.glb');
   if (trees) {
     const species = [...trees.values()];
-    for (let i = 0; i < 420; i++) {
+    // A valley reads as wooded when the trees come in copses: pick a few
+    // hundred centres and cluster round them, rather than scattering one tree
+    // every 40 m over the whole bowl.
+    const stands: [number, number, number][] = [];
+    for (let i = 0; i < 46; i++) {
       const a = rnd() * Math.PI * 2;
-      const r = 120 + rnd() * 1400;
-      const x = 230 + Math.cos(a) * r, z = 260 + Math.sin(a) * r;
-      const y = sampleHeight(data, x, z);
-      if (y > 320) continue; // the peaks are bare
-      const src = species[Math.floor(rnd() * species.length)];
-      place(prepared(src, 0.8 + rnd() * 1.4), x, y, z, rnd() * 6.283);
+      const r = 90 + rnd() * 1250;
+      stands.push([230 + Math.cos(a) * r, 260 + Math.sin(a) * r, 26 + rnd() * 70]);
+    }
+    for (const [sx, sz, sr] of stands) {
+      const count = 22 + Math.floor(rnd() * 34);
+      for (let i = 0; i < count; i++) {
+        const a = rnd() * Math.PI * 2;
+        const rad = Math.sqrt(rnd()) * sr;
+        const x = sx + Math.cos(a) * rad, z = sz + Math.sin(a) * rad;
+        const y = sampleHeight(data, x, z);
+        if (y > 330) continue;              // the peaks are bare
+        if (y < 38) continue;               // and so is the lake
+        const src = species[Math.floor(rnd() * species.length)];
+        place(prepared(src, 0.8 + rnd() * 1.5), x, y, z, rnd() * 6.283);
+      }
     }
   }
 
