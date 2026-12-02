@@ -18,7 +18,8 @@ export interface WaterHandle {
 
 export function buildWater(level: number, depthTexture: THREE.Texture | null, sceneColour: THREE.Texture | null): WaterHandle {
   const { material, uniforms } = buildWaterPort(depthTexture, sceneColour);
-  const geo = new THREE.PlaneGeometry(WORLD_SIZE * 0.6, WORLD_SIZE * 0.6, 1, 1);
+  // terrain.json: lake at [730, -380], radius [200, 105].
+  const geo = new THREE.PlaneGeometry(400, 210, 1, 1);
   geo.rotateX(-Math.PI / 2);
   // The ribbon UVs the shader scrolls along, and each vertex's flow share.
   geo.setAttribute('uv2', new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), 2));
@@ -26,7 +27,7 @@ export function buildWater(level: number, depthTexture: THREE.Texture | null, sc
 
   uniforms.flow.value = 0.0; // still water on the lake
   const mesh = new THREE.Mesh(geo, material);
-  mesh.position.y = level;
+  mesh.position.set(730, level, -380);
   mesh.frustumCulled = false;
   mesh.name = 'water';
   return { mesh, uniforms };

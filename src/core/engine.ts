@@ -38,8 +38,8 @@ export class Engine {
   private world!: WorldData;
   private depthTarget!: THREE.WebGLRenderTarget;
   private keys = new Set<string>();
-  private yaw = Math.PI * 0.25;
-  private pitch = -0.06;
+  private yaw = Math.PI * 0.75;
+  private pitch = -0.03;
   private speed = 24;
   private mouseDown = false;
   private lastX = 0; private lastY = 0;
@@ -118,7 +118,7 @@ export class Engine {
       probe.push(sampleHeight(this.world, Math.cos(a) * r, Math.sin(a) * r));
     }
     probe.sort((x, y) => x - y);
-    this.waterLevel = probe[Math.floor(probe.length * 0.15)] - 4;
+    this.waterLevel = 40.0;  // terrain.json lake.level
 
     this.water = buildWater(this.waterLevel, this.depthTarget.depthTexture, null);
     this.scene.add(this.water.mesh);
@@ -149,9 +149,11 @@ export class Engine {
     this.grassUniforms = f.grassUniforms;
 
     // Start above the valley, looking down it.
-    const startZ = WORLD_SIZE * 0.28;
-    const gy = sampleHeight(this.world, 0, startZ);
-    this.camera.position.set(0, Math.max(gy, this.waterLevel) + 8, startZ);
+    // The game's own village ground (terrain.json places): cottages sit at
+    // (195..275, 225..310) about 12 m up, the bridge at (95, 205) about 7 m.
+    const startX = 230, startZ = 260;
+    const gy = sampleHeight(this.world, startX, startZ);
+    this.camera.position.set(startX, Math.max(gy, this.waterLevel) + 2.0, startZ);
   }
 
   private collectGrassUniforms(root: THREE.Object3D) {

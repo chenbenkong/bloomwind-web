@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { buildGrassMaterial } from '../shaders/valley_grass';
 import type { WorldData } from './worlddata';
-import { sampleHeight, WORLD_SIZE } from './worlddata';
+import { sampleHeight, WORLD_SIZE, GRID_ORIGIN, GRID_SPACING } from './worlddata';
 
 export interface Quality { grass: number; trees: number; rocks: number }
 
@@ -105,19 +105,21 @@ export function buildFoliage(q: Quality, data: WorldData): {
     data.heights, data.heightsSmooth, data.groundMask, data.groundMask,
     data.detailMap, data.wearMap, false,
   );
-  gu.grid_origin = { value: [-WORLD_SIZE / 2, -WORLD_SIZE / 2] };
-  gu.grid_spacing = { value: WORLD_SIZE / (data.heightSide - 1) };
-  gu.cell = { value: 0.44 };
-  gu.reach = { value: WORLD_SIZE * 0.42 };
-  gu.fade_from = { value: 0.55 };
-  gu.field_centre = { value: [0, 0] };
+  gu.grid_origin = { value: [GRID_ORIGIN, GRID_ORIGIN] };
+  gu.grid_spacing = { value: GRID_SPACING };
+  gu.cell = { value: 1.6 };
+  gu.reach = { value: 1400 };
+  gu.fade_from = { value: 0.92 };
+  gu.field_centre = { value: [230, 260] };
   gu.uTime = { value: 0 };
 
-  const radius = WORLD_SIZE * 0.30;
+  // terrain.json places: the cottages and the bridge sit round (230, 260).
+  const CX = 230, CZ = 260;
+  const radius = 900;
   const grass = scatter(makeBladeGeometry(26), material, q.grass, 1337, (r) => {
     const a = r() * Math.PI * 2;
     const rad = Math.sqrt(r()) * radius;
-    return { x: Math.cos(a) * rad, z: Math.sin(a) * rad, s: 1.0, ry: r() * 6.283 };
+    return { x: CX + Math.cos(a) * rad, z: CZ + Math.sin(a) * rad, s: 1.0, ry: r() * 6.283 };
   }, data);
   group.add(grass);
   uniforms.push(gu as unknown as Record<string, { value: unknown }>);
@@ -131,8 +133,8 @@ export function buildFoliage(q: Quality, data: WorldData): {
   const treeMat = new THREE.MeshLambertMaterial({ color: 0x5b7a3a });
   const trees = scatter(merged, treeMat, q.trees, 99, (r) => {
     const a = r() * Math.PI * 2;
-    const rad = WORLD_SIZE * 0.18 + r() * WORLD_SIZE * 0.22;
-    return { x: Math.cos(a) * rad, z: Math.sin(a) * rad, s: 0.7 + r() * 1.6, ry: r() * 6.283 };
+    const rad = 300 + r() * 1400;
+    return { x: CX + Math.cos(a) * rad, z: CZ + Math.sin(a) * rad, s: 0.7 + r() * 1.6, ry: r() * 6.283 };
   }, data);
   group.add(trees);
 
@@ -143,7 +145,7 @@ export function buildFoliage(q: Quality, data: WorldData): {
   const rocks = scatter(rockGeo, rockMat, q.rocks, 555, (r) => {
     const a = r() * Math.PI * 2;
     const rad = Math.sqrt(r()) * radius;
-    return { x: Math.cos(a) * rad, z: Math.sin(a) * rad, s: 0.5 + r() * 1.4, ry: r() * 6.283 };
+    return { x: CX + Math.cos(a) * rad, z: CZ + Math.sin(a) * rad, s: 0.5 + r() * 1.4, ry: r() * 6.283 };
   }, data);
   group.add(rocks);
 

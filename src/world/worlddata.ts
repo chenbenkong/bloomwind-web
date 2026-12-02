@@ -18,14 +18,18 @@ export interface WorldData {
 
 const BASE = import.meta.env.BASE_URL;
 
-// The height field was downsampled 2:1 from 1601x1601 to keep the payload
-// small; everything else is the original resolution.
-export const HEIGHT_SIDE = 801;
+// The height field is the game's own 1601x1601: its spacing (2.5 m) and
+// origin only line up at that size.
+export const HEIGHT_SIDE = 1601;
 export const HEIGHT_ORIGINAL_SIDE = 1601;
+/** The game's grid origin (terrain.json): the world starts here, not centred. */
+export const GRID_ORIGIN = -2000;
+/** The game grid: 1601 samples 2.5 m apart. Downsampling keeps the spacing. */
+export const GRID_SPACING = 2.5;
 export const GROUND_SIDE = 1601;
 export const DETAIL_SIDE = 2201;
 /** World size the data covers (metres), matching ValleyTerrain. */
-export const WORLD_SIZE = 5200;
+export const WORLD_SIZE = 4000;  // 1601 samples x 2.5 m, from terrain.json
 
 async function fetchBinary(url: string): Promise<ArrayBuffer> {
   const res = await fetch(url);
@@ -79,8 +83,10 @@ export async function loadWorldData(): Promise<WorldData> {
 /** Bilinear sample of the height field, in metres. */
 export function sampleHeight(data: WorldData, x: number, z: number): number {
   const side = data.heightSide;
-  const u = (x / WORLD_SIZE + 0.5) * (side - 1);
-  const v = (z / WORLD_SIZE + 0.5) * (side - 1);
+  // The field spans origin..origin+4000 in both axes (terrain.json).
+  const SPACING = 2.5;
+  const u = (x - GRID_ORIGIN) / SPACING;
+  const v = (z - GRID_ORIGIN) / SPACING;
   const x0 = Math.max(0, Math.min(side - 1, Math.floor(u)));
   const z0 = Math.max(0, Math.min(side - 1, Math.floor(v)));
   const x1 = Math.min(side - 1, x0 + 1);

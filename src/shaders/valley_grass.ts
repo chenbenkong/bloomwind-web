@@ -22,18 +22,13 @@ const vertexShader = /* glsl */ `
   attribute vec2 uv2;
   attribute vec4 color;
 
-  varying float vAlong;
-  varying float vHeightShare;
-  varying float vBladeShade;
-  varying float vGust;
-  varying float vClumpHue;
-  varying float vWorn;
-  varying float vShortness;
-  varying vec3 vTopColour;
-  varying float vZone;
-  varying vec3 vFloorColour;
-  varying float vDucked;
-  varying vec3 vFarColour;
+  // Packed into vec4s to stay inside WebGL1's varying budget
+  // (13 varyings / 21 slots would overflow the common 16-slot limit).
+  varying vec4 vA;   // along, heightShare, bladeShade, gust
+  varying vec4 vB;   // clumpHue, worn, shortness, zone
+  varying vec4 vT;   // topColour.rgb, ducked
+  varying vec3 vF;   // floorColour.rgb
+  varying vec3 vR;   // farColour.rgb
   varying vec3 vViewPos;
 
 
@@ -61,7 +56,15 @@ const vertexShader = /* glsl */ `
   ${VALLEY_DETAIL_GLSL}
 
   void main() {
-    vec3 origin = modelMatrix[3].xyz;
+    // Under InstancedMesh three hands us instanceMatrix (and never touches
+    // modelMatrix, which stays the identity), so each clump takes its own
+    // world origin from there; a plain Mesh still works through modelMatrix.
+#ifdef USE_INSTANCING
+    mat4 worldMat = modelMatrix * instanceMatrix;
+#else
+    mat4 worldMat = modelMatrix;
+#endif
+    vec3 origin = worldMat[3].xyz;
     vec4 dice;
     vec2 spot = flora_spot(origin, dice);
 
@@ -138,30 +141,27 @@ const vertexShader = /* glsl */ `
       vec3 nrm = normalize(slope_normal + ((mound_way - vec3(0.0, 1.0, 0.0)) * mound + swell_tilt)
         * (1.0 - appearance));
 
-      vAlong = uv.y;
-      vHeightShare = clamp(middle.y * stature / max(patch_height * tallness.y * growth, 0.0001), 0.0, 1.0);
-      vWorn = max(1.0 - smoothstep(0.0, edge_reach, detail.x), detail.y * 0.6);
-      vShortness = grass_short(ground.r) * smoothstep(0.2, 0.42, ground.r);
-      vBladeShade = color.r;
-      vGust = flora_gust(root_world, uTime);
-      vClumpHue = (dice.x - 0.5) * 0.6 + (grass_noise(spot / 4.0 + 17.0) - 0.5) * 1.2;
-      vTopColour = grass_top_at(spot);
-      vZone = grass_zone(spot);
-      vDucked = appearance;
+      vA = vec4(uv.y,
+        clamp(middle.y * stature / max(patch_height * tallness.y * growth, 0.0001), 0.0, 1.0),
+        color.r,
+        flora_gust(root_world, uTime));
+      vB = vec4((dice.x - 0.5) * 0.6 + (grass_noise(spot / 4.0 + 17.0) - 0.5) * 1.2,
+        max(1.0 - smoothstep(0.0, edge_reach, detail.x), detail.y * 0.6),
+        grass_short(ground.r) * smoothstep(0.2, 0.42, ground.r),
+        grass_zone(spot));
+      vT = vec4(grass_top_at(spot), appearance);
       vec3 ground_swell = grass_swell_detail(spot, 1.0 - smoothstep(35.0, 110.0, eye_distance));
-      vFarColour = grass_far_colour(spot,
+      vR = grass_far_colour(spot,
         mix(ground_swell.x, 0.5, 0.7 * smoothstep(90.0, 260.0, eye_distance)), ground.r);
-      vFloorColour = worn_floor(vFarColour, detail);
+      vF = worn_floor(vR, detail);
 
       vec4 mv = viewMatrix * vec4(world_pos, 1.0);
       vViewPos = mv.xyz;
       gl_Position = projectionMatrix * mv;
       // normal is unused downstream (light is folded in the fragment stage)
     } else {
-      vAlong = 0.0; vHeightShare = 0.0; vBladeShade = 0.0; vGust = 0.0;
-      vClumpHue = 0.0; vWorn = 0.0; vShortness = 0.0;
-      vTopColour = vec3(0.0); vZone = 0.0; vFloorColour = vec3(0.0);
-      vDucked = 0.0; vFarColour = vec3(0.0); vViewPos = vec3(0.0);
+      vA = vec4(0.0); vB = vec4(0.0); vT = vec4(0.0);
+      vF = vec3(0.0); vR = vec3(0.0); vViewPos = vec3(0.0);
       gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     }
   }
@@ -170,18 +170,13 @@ const vertexShader = /* glsl */ `
 const fragmentShader = /* glsl */ `
   precision highp float;
 
-  varying float vAlong;
-  varying float vHeightShare;
-  varying float vBladeShade;
-  varying float vGust;
-  varying float vClumpHue;
-  varying float vWorn;
-  varying float vShortness;
-  varying vec3 vTopColour;
-  varying float vZone;
-  varying vec3 vFloorColour;
-  varying float vDucked;
-  varying vec3 vFarColour;
+  // Packed into vec4s to stay inside WebGL1's varying budget
+  // (13 varyings / 21 slots would overflow the common 16-slot limit).
+  varying vec4 vA;   // along, heightShare, bladeShade, gust
+  varying vec4 vB;   // clumpHue, worn, shortness, zone
+  varying vec4 vT;   // topColour.rgb, ducked
+  varying vec3 vF;   // floorColour.rgb
+  varying vec3 vR;   // farColour.rgb
   varying vec3 vViewPos;
 
   uniform float translucency;
@@ -212,27 +207,27 @@ const fragmentShader = /* glsl */ `
   }
 
   void main() {
-    float up = mix(vHeightShare, vAlong, along_light);
+    float up = mix(vA.y, vA.x, along_light);
     vec3 colour = mix(grass_root, grass_deep, smoothstep(0.02, 0.16, up));
     colour = mix(colour, grass_mid, smoothstep(0.08, 0.34, up));
-    colour = mix(colour, vTopColour, smoothstep(0.45, 0.85, up));
+    colour = mix(colour, vT.rgb, smoothstep(0.45, 0.85, up));
     colour = mix(colour, grass_lime, smoothstep(0.8, 1.0, up) * 0.5);
-    colour *= (1.0 + (vBladeShade - 0.5) * 2.0 * blade_shades) * vZone;
-    colour = mix(colour, grass_gold, max(vWorn * 0.35, vShortness * short_tint));
+    colour *= (1.0 + (vA.z - 0.5) * 2.0 * blade_shades) * vB.w;
+    colour = mix(colour, grass_gold, max(vB.y * 0.35, vB.z * short_tint));
 
-    float hue = clamp(vClumpHue, -1.0, 1.0) * clump_hues;
+    float hue = clamp(vB.x, -1.0, 1.0) * clump_hues;
     colour *= hue > 0.0 ? mix(vec3(1.0), vec3(1.12, 1.02, 0.72), hue) : mix(vec3(1.0), vec3(0.84, 0.97, 1.25), -hue);
-    colour = mix(colour, dry_tip, step(1.0 - dry_tips, vBladeShade) * smoothstep(0.6, 1.0, vAlong) * smoothstep(0.4, 0.8, vHeightShare) * 0.6);
-    colour = mix(colour, grass_lime * 1.1, vGust * vAlong * vAlong * gust_light);
-    colour = mix(colour, vFarColour, vDucked);
+    colour = mix(colour, dry_tip, step(1.0 - dry_tips, vA.z) * smoothstep(0.6, 1.0, vA.x) * smoothstep(0.4, 0.8, vA.y) * 0.6);
+    colour = mix(colour, grass_lime * 1.1, vA.w * vA.x * vA.x * gust_light);
+    colour = mix(colour, vR, vT.w);
 
-    vec3 albedo = mix(vFloorColour, colour, smoothstep(0.0, root_blend, vAlong));
+    vec3 albedo = mix(vF, colour, smoothstep(0.0, root_blend, vA.x));
 
     // light(): meadow_light on the facing, plus light through the tips.
     vec3 V = normalize(-vViewPos);
     vec3 L = normalize(sun_direction);
     float facing = gl_FrontFacing ? dot(normalize(vec3(0.0, 1.0, 0.0)), L) : dot(normalize(vec3(0.0, -1.0, 0.0)), L);
-    float through = pow(clamp(dot(V, -L), 0.0, 1.0), 4.0) * vAlong * vAlong * translucency * (1.0 - vDucked);
+    float through = pow(clamp(dot(V, -L), 0.0, 1.0), 4.0) * vA.x * vA.x * translucency * (1.0 - vT.w);
     float lambert = meadow_light_f(facing) + through;
 
     vec3 lit = albedo * (sun_intensity * lambert * vec3(1.0, 0.96, 0.88) + ambient_color * ambient_intensity);
