@@ -268,8 +268,20 @@ export class Engine {
   /** ?cam=overview pulls the view back to show the whole valley. */
   private overviewCam = new URLSearchParams(location.search).get('cam') === 'overview';
   private sideCam = new URLSearchParams(location.search).get('cam') === 'side';
+  private probeCam = new URLSearchParams(location.search).get('cam') || '';
 
   private updateRider(dt: number) {
+    if ((this.probeCam === 'plusZ' || this.probeCam === 'minusZ') && this.riderRoot) {
+      // Rotation is pinned to zero here so the two shots differ only in which
+      // side of her the camera stands on. Whichever shows the face is her front.
+      const sign = this.probeCam === 'plusZ' ? 1 : -1;
+      this.camera.position.set(this.riderPos.x, this.riderPos.y + 1.0, this.riderPos.z + sign * 3.4);
+      this.camera.lookAt(this.riderPos.x, this.riderPos.y + 0.7, this.riderPos.z);
+      if (this.riderMixer) this.riderMixer.update(dt);
+      this.riderRoot.position.copy(this.riderPos);
+      this.riderRoot.rotation.y = 0;
+      return;
+    }
     if (this.sideCam && this.riderRoot) {
       // A flat side-on view of her, for judging the riding pose.
       this.camera.position.set(this.riderPos.x - 3, this.riderPos.y + 0.8, this.riderPos.z);
@@ -317,7 +329,9 @@ export class Engine {
     if (this.riderPos.y < ground) this.riderPos.y = ground;
 
     root.position.copy(this.riderPos);
-    root.rotation.y = Math.atan2(dir.x, dir.z);
+    // Her face looks down -Z while dir is the +Z heading, so she needs half a
+    // turn to put her back to the camera. (The side-on check confirms it.)
+    root.rotation.y = Math.atan2(dir.x, dir.z) + Math.PI;
 
     // Chase camera: an orbit round her that the pointer drives. yaw swings it
     // round, pitch lifts or drops it (negative looks down on her), and the

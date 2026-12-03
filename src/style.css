@@ -15,7 +15,14 @@ html,body{margin:0;height:100%;background:#101d24;overflow:hidden;
 #app{position:absolute;inset:0}
 #stage{position:absolute;inset:0}
 #ui{position:absolute;inset:0;pointer-events:none}
-#ui>*{pointer-events:auto}
+/* Only genuinely interactive things take the pointer. The HUD is a full-screen
+   layer, so letting #ui>* default to auto put a transparent sheet over the
+   canvas and no mouse drag ever reached it. */
+#ui>.overlay,
+#ui>.overlay *,
+#ui .icon-btn,
+#ui select,
+#ui button{pointer-events:auto}
 .hidden{display:none!important}
 
 /* ---------- boot ---------- */
@@ -88,6 +95,7 @@ kbd{
 
 /* ---------- HUD ---------- */
 .hud{position:absolute;inset:0;z-index:20;pointer-events:none}
+.hud *{pointer-events:none}
 .hud-left{position:absolute;top:22px;left:26px;color:#f6efdd;text-shadow:0 2px 8px #00000088}
 .brand{font-family:Georgia,serif;font-size:12px;letter-spacing:.4em;opacity:.8;margin-bottom:14px}
 .readout{display:flex;align-items:baseline;gap:7px;margin-bottom:5px}
