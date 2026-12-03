@@ -19,7 +19,7 @@ function makeBladeGeometry(blades = 26): THREE.BufferGeometry {
   const uv2: number[] = [];
   const col: number[] = [];
   const idx: number[] = [];
-  const SEGS = 3;
+  const SEGS = 2;
   let v = 0;
 
   for (let b = 0; b < blades; b++) {
@@ -91,7 +91,8 @@ function scatter(
     mesh.setMatrixAt(i, m);
   }
   mesh.instanceMatrix.needsUpdate = true;
-  mesh.frustumCulled = false;
+  mesh.frustumCulled = true;
+  mesh.computeBoundingSphere?.();
   return mesh;
 }
 
@@ -124,7 +125,7 @@ function buildGrassLayer(data: WorldData, count: number, spec: LayerSpec): {
   }
 
   const [cx, cz] = spec.centre;
-  const mesh = scatter(makeBladeGeometry(spec.distant ? 10 : 26), material, count, spec.seed, (r) => {
+  const mesh = scatter(makeBladeGeometry(spec.distant ? 5 : 9), material, count, spec.seed, (r) => {
     const a = r() * Math.PI * 2;
     const rad = Math.sqrt(r()) * spec.radius;
     return { x: cx + Math.cos(a) * rad, z: cz + Math.sin(a) * rad, s: 1.0, ry: r() * 6.283 };
@@ -146,7 +147,7 @@ export function buildFoliage(q: Quality, data: WorldData): {
   // covering the whole valley at a readable density would need millions of
   // clumps, and stretching 40k over 900 m left one blade per 64 m^2.
   const CX = 230, CZ = 260;
-  const nearCount = Math.round(q.grass * 0.82);
+  const nearCount = Math.round(q.grass * 0.85);
   const farCount = q.grass - nearCount;
 
   const near = buildGrassLayer(data, nearCount, {

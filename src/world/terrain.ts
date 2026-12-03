@@ -20,7 +20,10 @@ export function buildTerrain(data: WorldData, sunDirection: THREE.Vector3): {
   mesh: THREE.Mesh;
   uniforms: Record<string, unknown>;
 } {
-  const GRID = 512;
+  // The vertex stage samples the baked height field, so the mesh only has to be
+  // dense enough to follow the shape: 256^2 (131k triangles) reads the same as
+  // 512^2 (524k) at any distance the player sees, and costs a quarter as much.
+  const GRID = 256;
   const geo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, GRID, GRID);
   geo.rotateX(-Math.PI / 2);
   // Move the flat grid so its corner sits at the game's origin.

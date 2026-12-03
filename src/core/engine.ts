@@ -12,10 +12,12 @@ import { buildFoliage, type Quality } from '../world/foliage';
 export type QualityLevel = 'low' | 'medium' | 'high' | 'ultra';
 
 const QUALITY: Record<QualityLevel, { q: Quality; pixelRatio: number; shadows: boolean }> = {
-  low:    { q:{grass:8000,  trees:120, rocks:80 }, pixelRatio:0.75, shadows:false },
-  medium: { q:{grass:20000, trees:300, rocks:180}, pixelRatio:1.0,  shadows:false },
-  high:   { q:{grass:40000, trees:600, rocks:360}, pixelRatio:1.5,  shadows:true  },
-  ultra:  { q:{grass:70000, trees:1000,rocks:600}, pixelRatio:2.0,  shadows:true  },
+  // Sizes are set for integrated graphics: a Vega-class iGPU cannot draw
+  // millions of blade triangles and thousands of prop draw calls at once.
+  low:    { q:{grass:2000,  trees:40,  rocks:30 }, pixelRatio:0.65, shadows:false },
+  medium: { q:{grass:5000,  trees:90,  rocks:60 }, pixelRatio:0.9,  shadows:false },
+  high:   { q:{grass:10000, trees:170, rocks:110}, pixelRatio:1.1,  shadows:false },
+  ultra:  { q:{grass:18000, trees:280, rocks:180}, pixelRatio:1.35, shadows:false },
 };
 
 export interface HudState { fps:number; speed:number; altitude:number; quality:QualityLevel; auto:boolean }
@@ -29,6 +31,7 @@ export class Engine {
   worldReady = false;
   /** Set when start() is asked for before the world finishes loading. */
   private wantStart = false;
+  private depthFrame = 0;
   quality: QualityLevel;
   autoQuality = true;
   onHud?: (s: HudState) => void;
@@ -58,7 +61,7 @@ export class Engine {
   private sunDirection = new THREE.Vector3(0.4, 0.7, 0.6).normalize();
   private waterLevel = 100;
 
-  constructor(private container: HTMLElement, quality: QualityLevel = 'high') {
+  constructor(private container: HTMLElement, quality: QualityLevel = 'low') {
     this.quality = quality;
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, QUALITY[quality].pixelRatio));
@@ -146,10 +149,10 @@ export class Engine {
     mask.needsUpdate = true;
     const cloudMat = buildMeadowCloudMaterial().material;
     this.cloudUniforms = (cloudMat.uniforms as unknown) as Record<string, { value: unknown }>;
-    for (let i = 0; i < 14; i++) {
-      const a = (i / 14) * Math.PI * 2 + 0.3;
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + 0.3;
       const rad = WORLD_SIZE * (0.32 + (i % 3) * 0.06);
-      const geo = new THREE.IcosahedronGeometry(1, 2);
+      const geo = new THREE.IcosahedronGeometry(1, 1);
       const m = new THREE.Mesh(geo, cloudMat);
       m.position.set(Math.cos(a) * rad, 620 + (i % 5) * 90, Math.sin(a) * rad);
       const sc = 180 + (i % 4) * 90;
@@ -463,8 +466,13 @@ export class Engine {
     // which is what gives the shoreline its soft edge. That needs one pass
     // into the depth target with the water itself hidden, then the visible
     // pass on top.
+    // The depth prepass doubles the per-frame cost, so it runs at a third of
+    // the frame rate: the lake's bed does not need re-measuring 60 times a
+    // second, and on an integrated GPU that pass alone is the difference
+    // between smooth and crawling.
     const wm = this.water?.mesh;
-    if (wm) {
+    this.depthFrame = (this.depthFrame + 1) % 6;
+    if (wm && this.depthFrame === 0) {
       wm.visible = false;
       const prevTarget = this.renderer.getRenderTarget();
       this.renderer.setRenderTarget(this.depthTarget);
@@ -474,6 +482,31 @@ export class Engine {
       wm.visible = true;
     }
     this.renderer.render(this.scene,this.camera);
+    if (!(this as any).__perfLog) {
+      (this as any).__perfLog = true;
+      const info = this.renderer.info;
+      // Break the triangle budget down per scene child: guessing which part
+      // costs the most is how this scene ended up at 3 M triangles.
+      const rows: string[] = [];
+      this.scene.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh || !m.geometry) return;
+        const g = m.geometry;
+        const tri = (g.index ? g.index.count : (g.getAttribute('position')?.count ?? 0)) / 3;
+        const inst = (m as unknown as THREE.InstancedMesh).isInstancedMesh
+          ? ((m as unknown as THREE.InstancedMesh).count) : 1;
+        if (tri * inst < 20000) return;
+        rows.push((m.name || m.parent?.name || '?') + '=' + Math.round(tri * inst / 1000) + 'k');
+      });
+      rows.sort();
+      console.log('TRI ' + rows.slice(-10).join(' '));
+      console.log('PERF drawCalls=' + info.render.calls
+        + ' triangles=' + info.render.triangles
+        + ' geometries=' + info.memory.geometries
+        + ' textures=' + info.memory.textures
+        + ' programs=' + info.programs.length
+        + ' sceneChildren=' + this.scene.children.length);
+    }
     if (!(this as any).__glchk) {
       (this as any).__glchk = true;
       const gl = this.renderer.getContext();
@@ -496,8 +529,8 @@ export class Engine {
         this.qualityTimer=0;
         const order:QualityLevel[]=['low','medium','high','ultra'];
         const idx=order.indexOf(this.quality);
-        if(this.fpsShow<42&&idx>0) this.setQuality(order[idx-1],true);
-        else if(this.fpsShow>58&&idx<order.length-1) this.setQuality(order[idx+1],true);
+        if(this.fpsShow<26&&idx>0) this.setQuality(order[idx-1],true);
+        else if(this.fpsShow>52&&idx<order.length-1) this.setQuality(order[idx+1],true);
       }
     }
   };

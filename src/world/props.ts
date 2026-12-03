@@ -53,7 +53,7 @@ function prepared(src: THREE.Object3D, scale = 1): THREE.Object3D {
   o.traverse((c) => {
     const m = c as THREE.Mesh;
     if (m.isMesh) {
-      m.frustumCulled = false;
+      m.frustumCulled = true;
       const mats = Array.isArray(m.material) ? m.material : [m.material];
       for (const mat of mats) {
         const std = mat as THREE.MeshStandardMaterial;
@@ -67,6 +67,87 @@ function prepared(src: THREE.Object3D, scale = 1): THREE.Object3D {
     }
   });
   return o;
+}
+
+
+/** Merge a kit's parts into one geometry so a stand costs 1 draw call, not 8. */
+function mergeKit(parts: THREE.Object3D[]): { geometry: THREE.BufferGeometry; material: THREE.Material } {
+  const geos: THREE.BufferGeometry[] = [];
+  let material: THREE.Material | null = null;
+  for (const src of parts) {
+    const m = src as THREE.Mesh;
+    if (!m.isMesh || !m.geometry) continue;
+    const g = m.geometry.clone();
+    g.applyMatrix4(src.matrixWorld);
+    if (!g.getAttribute('uv') && g.getAttribute('uv1')) g.setAttribute('uv', g.getAttribute('uv1')!);
+    // Only position/normal/uv are kept: every extra attribute is another
+    // vertex fetch the iGPU pays for on every one of these instances.
+    for (const name of Object.keys(g.attributes)) {
+      if (name !== 'position' && name !== 'normal' && name !== 'uv') g.deleteAttribute(name);
+    }
+    geos.push(g);
+    if (!material) {
+      const mat = m.material as THREE.Material;
+      material = Array.isArray(mat) ? mat[0] : mat;
+    }
+  }
+  if (!geos.length) {
+    return { geometry: new THREE.BufferGeometry(), material: new THREE.MeshLambertMaterial({ color: 0x668855 }) };
+  }
+  // Manual merge: three's BufferGeometryUtils is a separate import and the
+  // kits are small, so concatenating the attribute arrays is enough.
+  const posArr: number[] = [], normArr: number[] = [], uvArr: number[] = [], idxArr: number[] = [];
+  let offset = 0;
+  for (const g of geos) {
+    const p = g.getAttribute('position');
+    const n = g.getAttribute('normal');
+    const u = g.getAttribute('uv');
+    for (let i = 0; i < p.count; i++) {
+      posArr.push(p.getX(i), p.getY(i), p.getZ(i));
+      if (n) normArr.push(n.getX(i), n.getY(i), n.getZ(i)); else normArr.push(0, 1, 0);
+      if (u) uvArr.push(u.getX(i), u.getY(i)); else uvArr.push(0, 0);
+    }
+    if (g.index) {
+      for (let i = 0; i < g.index.count; i++) idxArr.push(g.index.getX(i) + offset);
+    } else {
+      for (let i = 0; i < p.count; i++) idxArr.push(i + offset);
+    }
+    offset += p.count;
+    g.dispose();
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(normArr, 3));
+  out.setAttribute('uv', new THREE.Float32BufferAttribute(uvArr, 2));
+  out.setIndex(idxArr);
+  out.computeBoundingSphere();
+  const mat = material as THREE.Material;
+  if ((mat as THREE.MeshStandardMaterial).color === undefined) {
+    return { geometry: out, material: new THREE.MeshLambertMaterial({ color: 0x6f8a52 }) };
+  }
+  return { geometry: out, material: mat };
+}
+
+/** One instanced draw call for a whole species of prop. */
+function instanceProps(
+  geo: THREE.BufferGeometry,
+  mat: THREE.Material,
+  spots: { x: number; y: number; z: number; s: number; ry: number }[],
+): THREE.InstancedMesh {
+  const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, spots.length));
+  const d = new THREE.Object3D();
+  spots.forEach((sp, i) => {
+    d.position.set(sp.x, sp.y, sp.z);
+    d.rotation.set(0, sp.ry, 0);
+    d.scale.setScalar(sp.s);
+    d.updateMatrix();
+    mesh.setMatrixAt(i, d.matrix);
+  });
+  mesh.count = spots.length;
+  mesh.instanceMatrix.needsUpdate = true;
+  mesh.computeBoundingSphere();
+  mesh.frustumCulled = true;
+  return mesh;
 }
 
 export async function loadProps(data: WorldData): Promise<{ group: THREE.Group; stats: PropStats }> {
@@ -132,39 +213,48 @@ export async function loadProps(data: WorldData): Promise<{ group: THREE.Group; 
     if (sails && mill) place(prepared(sails, 1.0), -450, sampleHeight(data, -450, -190) + 9, -190, 1.0);
   }
 
-  // ---- Trees: eight species, in stands rather than evenly sprinkled ----
+  // ---- Trees: eight species in copses, one instanced draw call per species ----
   const trees = await kit('valley_trees.glb');
   if (trees) {
-    const species = [...trees.values()];
-    // A valley reads as wooded when the trees come in copses: pick a few
-    // hundred centres and cluster round them, rather than scattering one tree
-    // every 40 m over the whole bowl.
+    // Gather the placements per species first, then draw each species once.
+    const buckets: { x: number; y: number; z: number; s: number; ry: number }[][] =
+      [...trees.values()].map(() => []);
+
     const stands: [number, number, number][] = [];
-    for (let i = 0; i < 46; i++) {
+    for (let i = 0; i < 28; i++) {
       const a = rnd() * Math.PI * 2;
       const r = 90 + rnd() * 1250;
       stands.push([230 + Math.cos(a) * r, 260 + Math.sin(a) * r, 26 + rnd() * 70]);
     }
     for (const [sx, sz, sr] of stands) {
-      const count = 22 + Math.floor(rnd() * 34);
+      const count = 12 + Math.floor(rnd() * 18);
       for (let i = 0; i < count; i++) {
         const a = rnd() * Math.PI * 2;
         const rad = Math.sqrt(rnd()) * sr;
         const x = sx + Math.cos(a) * rad, z = sz + Math.sin(a) * rad;
         const y = sampleHeight(data, x, z);
-        if (y > 330) continue;              // the peaks are bare
-        if (y < 38) continue;               // and so is the lake
-        const src = species[Math.floor(rnd() * species.length)];
-        place(prepared(src, 0.8 + rnd() * 1.5), x, y, z, rnd() * 6.283);
+        if (y > 330 || y < 38) continue;
+        const which = Math.floor(rnd() * buckets.length);
+        buckets[which].push({ x, y, z, s: 0.8 + rnd() * 1.5, ry: rnd() * 6.283 });
       }
     }
+
+    const values = [...trees.values()];
+    values.forEach((src, i) => {
+      const list = buckets[i];
+      if (!list.length) return;
+      src.updateMatrixWorld(true);
+      const { geometry, material } = mergeKit([src]);
+      group.add(instanceProps(geometry, material, list));
+      stats.instances += list.length;
+    });
   }
 
   // ---- Rocks over the meadow ----
   const rocks = await kit('valley_rocks.glb');
   if (rocks) {
     const species = [...rocks.values()];
-    for (let i = 0; i < 260; i++) {
+    for (let i = 0; i < 120; i++) {
       const a = rnd() * Math.PI * 2;
       const r = 80 + rnd() * 1200;
       const x = 230 + Math.cos(a) * r, z = 260 + Math.sin(a) * r;
@@ -178,7 +268,7 @@ export async function loadProps(data: WorldData): Promise<{ group: THREE.Group; 
   if (shore) {
     const species = [...shore.values()];
     // terrain.json: lake at [730, -380], radius [200, 105].
-    for (let i = 0; i < 300; i++) {
+    for (let i = 0; i < 140; i++) {
       const a = rnd() * Math.PI * 2;
       const rx = 200 * (0.9 + rnd() * 0.15), rz = 105 * (0.9 + rnd() * 0.15);
       const x = 730 + Math.cos(a) * rx, z = -380 + Math.sin(a) * rz;
