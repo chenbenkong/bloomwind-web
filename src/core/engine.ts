@@ -219,6 +219,32 @@ export class Engine {
       // riding rather than at the bind pose.
       for (let i = 0; i < 60; i++) mixer.update(1 / 30);
 
+      // Does the skin actually follow? Skeleton.boneMatrices is what the vertex
+      // shader reads; if it still equals boneInverses the skin cannot move.
+      let skins: THREE.SkinnedMesh[] = [];
+      g.scene.traverse((o) => {
+        const sm = o as unknown as THREE.SkinnedMesh;
+        if (sm.isSkinnedMesh) skins.push(sm);
+      });
+      console.log('SKIN count=' + skins.length);
+      for (const sm of skins.slice(0, 2)) {
+        const sk = sm.skeleton;
+        sm.updateMatrixWorld(true);
+        sk.update();
+        const bones = sk.bones;
+        const bi = sk.boneInverses;
+        const bm = sk.boneMatrices;
+        // pick thigh_L if present
+        let idx = bones.findIndex((b) => b.name === 'thigh_L');
+        if (idx < 0) idx = 2;
+        const m = new THREE.Matrix4().fromArray(bm, idx * 16);
+        const inv = bi[idx];
+        const same = m.elements.every((v, i2) => Math.abs(v - inv.elements[i2]) < 1e-5);
+        console.log('SKIN[' + sm.name + '] bone=' + bones[idx].name
+          + ' boneMatrix==inverse? ' + same
+          + ' bindMode=' + (sm as unknown as { bindMode: string }).bindMode);
+      }
+
       // Confirm the clip actually reaches the skeleton: sample a couple of
       // bones that the ride clip writes (hips, thigh_L, straw_base).
       let skel: THREE.Skeleton | null = null;
@@ -241,8 +267,18 @@ export class Engine {
   /** Advance her animation and fly the camera behind her. */
   /** ?cam=overview pulls the view back to show the whole valley. */
   private overviewCam = new URLSearchParams(location.search).get('cam') === 'overview';
+  private sideCam = new URLSearchParams(location.search).get('cam') === 'side';
 
   private updateRider(dt: number) {
+    if (this.sideCam && this.riderRoot) {
+      // A flat side-on view of her, for judging the riding pose.
+      this.camera.position.set(this.riderPos.x - 3, this.riderPos.y + 0.8, this.riderPos.z);
+      this.camera.lookAt(this.riderPos.x, this.riderPos.y + 0.5, this.riderPos.z);
+      if (this.riderMixer) this.riderMixer.update(dt);
+      this.riderRoot.position.copy(this.riderPos);
+      this.riderRoot.rotation.y = 0;
+      return;
+    }
     if (this.overviewCam) {
       // A fixed bird's-eye station over the village, aimed at the lake so both
       // ends of the valley are in frame.
@@ -286,12 +322,14 @@ export class Engine {
     // Chase camera: an orbit round her that the pointer drives. yaw swings it
     // round, pitch lifts or drops it (negative looks down on her), and the
     // radius stays fixed so dragging feels like a turntable, not a zoom.
-    const dist = 6.5;
+    // Sit back and a little above her so the broom and the straddle read: a
+    // dead-astern eye level view hides both behind her back.
+    const dist = 7.5;
     const flat = Math.cos(this.pitch) * dist;
     const rise = -Math.sin(this.pitch) * dist;
     this.camera.position.copy(this.riderPos)
       .add(dir.clone().multiplyScalar(-flat))
-      .add(new THREE.Vector3(0, 1.5 + rise, 0));
+      .add(new THREE.Vector3(0, 2.4 + rise, 0));
     // Never let the orbit dip under the meadow.
     const camGround = sampleHeight(this.world, this.camera.position.x, this.camera.position.z) + 0.8;
     if (this.camera.position.y < camGround) this.camera.position.y = camGround;
