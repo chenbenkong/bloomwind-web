@@ -36,7 +36,13 @@ export function buildWater(level: number, depthTexture: THREE.Texture | null, sc
   geo.setAttribute('uv2', new THREE.BufferAttribute(uv2, 2));
   geo.setAttribute('color', new THREE.BufferAttribute(col, 4));
 
-  uniforms.flow.value = 0.0; // still water on the lake
+  // A lake is not glass: a slow drift keeps the ripple noise alive so the
+  // surface catches highlights instead of reading as one flat plate.
+  uniforms.flow.value = 0.06;
+  uniforms.flow_cycle.value = 9.0;
+  uniforms.rough_water.value = 0.8;
+  uniforms.foam.value = 0.35;
+  uniforms.foam_size.value = 0.6;
   const mesh = new THREE.Mesh(geo, material);
   mesh.position.set(730, level, -380);
   mesh.frustumCulled = false;

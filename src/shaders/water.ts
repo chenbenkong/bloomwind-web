@@ -35,6 +35,9 @@ export interface WaterUniforms {
   uInvProj: { value: THREE.Matrix4 };
   uInvView: { value: THREE.Matrix4 };
   uResolution: { value: THREE.Vector2 };
+  lake_centre: { value: THREE.Vector3 };
+  lake_radius: { value: THREE.Vector2 };
+  lake_depth: { value: number };
 }
 
 const vertexShader = /* glsl */ `
@@ -124,10 +127,22 @@ const fragmentShader = /* glsl */ `
     return slope * (1.0 - smoothstep(0.3, 1.8, 0.02));
   }
 
-  vec3 bed_position(vec2 uv) {
-    float raw = texture2D(uDepth, uv).x;
-    vec4 view_pos = uInvProj * vec4(uv * 2.0 - 1.0, raw * 2.0 - 1.0, 1.0);
-    return (uInvView * vec4(view_pos.xyz / view_pos.w, 1.0)).xyz;
+  // The lake's bed is known analytically (terrain.json: an ellipse of radii
+  // 200 x 105 at [730, -380], 7 m deep under a surface at 40 m), so the depth
+  // is computed from world position. Reading it from a depth texture needs a
+  // whole extra render pass whose attachment three does not fill reliably
+  // here, and when it read zero every pixel got the same deep colour, which is
+  // why the lake looked like a flat blue plate.
+  uniform vec3 lake_centre;
+  uniform vec2 lake_radius;
+  uniform float lake_depth;
+
+  float lake_column(vec3 world) {
+    vec2 d = (world.xz - lake_centre.xz) / lake_radius;
+    float r = length(d);
+    // Full depth in the middle, thinning to nothing at the rim, so the colour
+    // runs from the deep middle out to a pale shore.
+    return clamp((1.0 - smoothstep(0.55, 1.0, r)) * lake_depth, 0.0, 7.4);
   }
 
   void main() {
@@ -161,24 +176,18 @@ const fragmentShader = /* glsl */ `
     vec3 normal = normalize(vec3(-slope.x, 1.0, -slope.y));
     normal = normalize((viewMatrix * vec4(normal, 0.0)).xyz);
 
-    vec3 bed = bed_position(screen_uv);
-    float column = clamp(vWorldPos.y - bed.y, 0.0, 7.4);
+    float column = lake_column(vWorldPos);
     vec2 below_uv = screen_uv;
     float near_view = 1.0 - smoothstep(12.0, 65.0, eye_distance);
 
     if (near_view > 0.0) {
       vec2 bend = (viewMatrix * vec4(-slope.x, 0.0, -slope.y, 0.0)).xy * vec2(1.0, -1.0);
       vec2 bent = clamp(screen_uv + bend * 0.25 * min(column, 1.0) * near_view / max(eye_distance * 0.68, 0.5), vec2(0.001), vec2(0.999));
-      vec3 bent_bed = bed_position(bent);
-      if (bent_bed.y < vWorldPos.y - 0.005) {
-        below_uv = bent;
-        bed = bent_bed;
-      }
+      below_uv = bent;
     }
 
     vec3 below = texture2D(uSceneColour, below_uv).rgb;
-    column = clamp(vWorldPos.y - bed.y, 0.0, 7.4);
-    float light_path = column + min(distance(bed, vWorldPos), 22.0);
+    float light_path = column + clamp(column * 2.0, 0.0, 22.0);
     vec3 transmit = exp(-absorption * near_view * light_path);
     float haze = mix(0.18 + 0.78 * (1.0 - exp(-0.6 * column)), 1.0 - 0.95 * exp(-0.62 * column), near_view);
     vec3 body = mix(shallow_color, mid_color, smoothstep(0.12, 2.4, column));
@@ -216,6 +225,9 @@ export function createWaterUniforms(): WaterUniforms {
     uInvProj: { value: new THREE.Matrix4() },
     uInvView: { value: new THREE.Matrix4() },
     uResolution: { value: new THREE.Vector2(1, 1) },
+    lake_centre: { value: new THREE.Vector3(730, 40, -380) },
+    lake_radius: { value: new THREE.Vector2(200, 105) },
+    lake_depth: { value: 7.0 },
   };
 }
 

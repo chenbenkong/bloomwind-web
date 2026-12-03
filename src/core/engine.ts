@@ -32,6 +32,7 @@ export class Engine {
   /** Set when start() is asked for before the world finishes loading. */
   private wantStart = false;
   private depthFrame = 0;
+  private actualSpeed = 0;
   quality: QualityLevel;
   autoQuality = true;
   onHud?: (s: HudState) => void;
@@ -153,6 +154,23 @@ export class Engine {
       const a = (i / 6) * Math.PI * 2 + 0.3;
       const rad = WORLD_SIZE * (0.32 + (i % 3) * 0.06);
       const geo = new THREE.IcosahedronGeometry(1, 1);
+      // meadow_cloud reads the cloud's height from COLOR_0 (Godot's vertex
+      // colour), and bakes its white top / grey-blue foot gradient from it.
+      // An icosahedron has no colour attribute, so every vertex read zero and
+      // the whole cloud painted with the foot colour: a flat white blob.
+      {
+        const pos = geo.attributes.position;
+        const col = new Float32Array(pos.count * 3);
+        for (let v = 0; v < pos.count; v++) {
+          // 0 at the underside, 1 at the crown.
+          const up = Math.max(0, Math.min(1, pos.getY(v) * 0.5 + 0.5));
+          col[v * 3] = up;
+          col[v * 3 + 1] = up;
+          col[v * 3 + 2] = up;
+        }
+        geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+        geo.computeVertexNormals();
+      }
       const m = new THREE.Mesh(geo, cloudMat);
       m.position.set(Math.cos(a) * rad, 620 + (i % 5) * 90, Math.sin(a) * rad);
       const sc = 180 + (i % 4) * 90;
@@ -272,8 +290,17 @@ export class Engine {
   private overviewCam = new URLSearchParams(location.search).get('cam') === 'overview';
   private sideCam = new URLSearchParams(location.search).get('cam') === 'side';
   private probeCam = new URLSearchParams(location.search).get('cam') || '';
+  private lakeCam = new URLSearchParams(location.search).get('cam') === 'lake';
 
   private updateRider(dt: number) {
+    if (this.lakeCam) {
+      // Low over the lake, looking across it: ripples and the shoreline only
+      // read from a shallow angle.
+      this.camera.position.set(730, 46, -240);
+      this.camera.lookAt(730, 40, -420);
+      if (this.riderMixer) this.riderMixer.update(dt);
+      return;
+    }
     if ((this.probeCam === 'plusZ' || this.probeCam === 'minusZ') && this.riderRoot) {
       // Rotation is pinned to zero here so the two shots differ only in which
       // side of her the camera stands on. Whichever shows the face is her front.
@@ -323,8 +350,16 @@ export class Engine {
     const speed = this.speed * boost;
 
     // She flies; the ground keeps her up.
+    const strafe = (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0)
+      - (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0);
+    // A/D used to change nothing while the HUD counted them as movement, so the
+    // readout said "fast" and the world stood still.
+    const side = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
     this.riderPos.addScaledVector(dir, speed * dt * forward);
+    this.riderPos.addScaledVector(side, speed * dt * strafe * 0.7);
     this.riderPos.y += climb * speed * dt * 0.6;
+    // Record what actually happened this frame, so the HUD cannot drift from it.
+    this.actualSpeed = Math.hypot(speed * forward, speed * strafe * 0.7) + Math.abs(climb) * speed * 0.6;
     // The world runs from GRID_ORIGIN to GRID_ORIGIN + WORLD_SIZE, i.e. -2000
     // to +2000. The old limit added +2000 a second time, so she hit an
     // invisible wall at 160 m heading west while the clamp let her fly far past
@@ -453,7 +488,7 @@ export class Engine {
       || this.keys.has('KeyS') || this.keys.has('ArrowDown')
       || this.keys.has('KeyA') || this.keys.has('ArrowLeft')
       || this.keys.has('KeyD') || this.keys.has('ArrowRight');
-    const sp = moving ? this.speed * (boosting ? 2.2 : 1.0) : 0;
+    const sp = this.actualSpeed;
     // The rider drives the camera: see updateRider().
     this.updateRider(dt);
 
@@ -475,9 +510,12 @@ export class Engine {
     // the frame rate: the lake's bed does not need re-measuring 60 times a
     // second, and on an integrated GPU that pass alone is the difference
     // between smooth and crawling.
+    // The lake refracts whatever is beneath it through scene_colour and finds
+    // its bed through the depth texture, so the scene has to be drawn once
+    // without the water before the visible pass. Skipping this left both
+    // inputs empty and the lake a flat brown sheet.
     const wm = this.water?.mesh;
-    this.depthFrame = (this.depthFrame + 1) % 6;
-    if (wm && this.depthFrame === 0) {
+    if (wm) {
       wm.visible = false;
       const prevTarget = this.renderer.getRenderTarget();
       this.renderer.setRenderTarget(this.depthTarget);
