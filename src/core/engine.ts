@@ -91,7 +91,7 @@ export class Engine {
   private async initWorld() {
     try {
       this.world = await loadWorldData();
-      this.buildWorld();
+      await this.buildWorld();
       const props = await loadProps(this.world);
       this.scene.add(props.group);
       console.log('props loaded:', props.stats.loaded.join(', '), '| instances:', props.stats.instances, '| failed:', props.stats.failed.join(',') || 'none');
@@ -114,7 +114,7 @@ export class Engine {
     }
   }
 
-  private buildWorld() {
+  private async buildWorld() {
     this.resizeTargets();
 
     const sun = new THREE.DirectionalLight(0xfff2dd, 2.2);
@@ -144,39 +144,36 @@ export class Engine {
     this.water = buildWater(this.waterLevel, this.depthTarget.depthTexture, null);
     this.scene.add(this.water.mesh);
 
-    // Clouds from the ported meadow_cloud shader, far out on the horizon.
+    // Clouds from the game's own models: six sculpted shapes in
+    // meadow_clouds.glb, drawn with the ported meadow_cloud material so their
+    // crown-to-foot gradient comes from the shader.
     this.clouds = new THREE.Group();
-    const mask = new THREE.DataTexture(new Uint8Array([255,255,255,255]), 1, 1, THREE.RGBAFormat);
-    mask.needsUpdate = true;
+    this.clouds.name = 'clouds';
     const cloudMat = buildMeadowCloudMaterial().material;
     this.cloudUniforms = (cloudMat.uniforms as unknown) as Record<string, { value: unknown }>;
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2 + 0.3;
-      const rad = WORLD_SIZE * (0.32 + (i % 3) * 0.06);
-      const geo = new THREE.IcosahedronGeometry(1, 1);
-      // meadow_cloud reads the cloud's height from COLOR_0 (Godot's vertex
-      // colour), and bakes its white top / grey-blue foot gradient from it.
-      // An icosahedron has no colour attribute, so every vertex read zero and
-      // the whole cloud painted with the foot colour: a flat white blob.
-      {
-        const pos = geo.attributes.position;
-        const col = new Float32Array(pos.count * 3);
-        for (let v = 0; v < pos.count; v++) {
-          // 0 at the underside, 1 at the crown.
-          const up = Math.max(0, Math.min(1, pos.getY(v) * 0.5 + 0.5));
-          col[v * 3] = up;
-          col[v * 3 + 1] = up;
-          col[v * 3 + 2] = up;
+    try {
+      const g = await new GLTFLoader().loadAsync(import.meta.env.BASE_URL + 'assets/models/meadow_clouds.glb');
+      const shapes: THREE.Mesh[] = [];
+      g.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) shapes.push(m); });
+      for (let i = 0; i < 12 && shapes.length; i++) {
+        const src = shapes[i % shapes.length];
+        src.updateMatrixWorld(true);
+        const geom = src.geometry.clone();
+        for (const name of Object.keys(geom.attributes)) {
+          if (name.startsWith('TEXCOORD') || name === 'tangent') geom.deleteAttribute(name);
         }
-        geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-        geo.computeVertexNormals();
+        const m = new THREE.Mesh(geom, cloudMat);
+        const a = (i / 12) * Math.PI * 2 + 0.4;
+        const rad = WORLD_SIZE * (0.30 + (i % 3) * 0.07);
+        m.position.set(Math.cos(a) * rad, 520 + (i % 5) * 80, Math.sin(a) * rad);
+        const sc = 90 + (i % 4) * 46;
+        m.scale.set(sc * 1.5, sc * 0.62, sc);
+        m.rotation.y = (i * 1.7) % 6.283;
+        this.clouds.add(m);
       }
-      const m = new THREE.Mesh(geo, cloudMat);
-      m.position.set(Math.cos(a) * rad, 620 + (i % 5) * 90, Math.sin(a) * rad);
-      const sc = 180 + (i % 4) * 90;
-      m.scale.set(sc * 1.6, sc * 0.7, sc);
-      m.frustumCulled = false;
-      this.clouds.add(m);
+      console.log('clouds: ' + shapes.length + ' shapes, 12 placed');
+    } catch (e) {
+      console.warn('cloud kit failed', e);
     }
     this.scene.add(this.clouds);
 
