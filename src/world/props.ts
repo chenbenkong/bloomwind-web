@@ -80,10 +80,13 @@ function mergeKit(parts: THREE.Object3D[]): { geometry: THREE.BufferGeometry; ma
     const g = m.geometry.clone();
     g.applyMatrix4(src.matrixWorld);
     if (!g.getAttribute('uv') && g.getAttribute('uv1')) g.setAttribute('uv', g.getAttribute('uv1')!);
-    // Only position/normal/uv are kept: every extra attribute is another
-    // vertex fetch the iGPU pays for on every one of these instances.
+    // These kits carry no textures at all: every colour lives in COLOR_0, and
+    // Godot treats vertex colour as albedo. Dropping the attribute — as this
+    // did — left the material's white base colour showing and the trees black.
+    // TEXCOORD_1..7 are genuinely unused, so those go.
     for (const name of Object.keys(g.attributes)) {
-      if (name !== 'position' && name !== 'normal' && name !== 'uv') g.deleteAttribute(name);
+      if (name.startsWith('TEXCOORD_') && name !== 'TEXCOORD_0') g.deleteAttribute(name);
+      if (name === 'tangent' || name === 'TANGENT') g.deleteAttribute(name);
     }
     geos.push(g);
     if (!material) {
@@ -96,16 +99,21 @@ function mergeKit(parts: THREE.Object3D[]): { geometry: THREE.BufferGeometry; ma
   }
   // Manual merge: three's BufferGeometryUtils is a separate import and the
   // kits are small, so concatenating the attribute arrays is enough.
-  const posArr: number[] = [], normArr: number[] = [], uvArr: number[] = [], idxArr: number[] = [];
+  const posArr: number[] = [], normArr: number[] = [], uvArr: number[] = [], colArr: number[] = [], idxArr: number[] = [];
   let offset = 0;
+  let anyColor = false;
   for (const g of geos) {
     const p = g.getAttribute('position');
     const n = g.getAttribute('normal');
     const u = g.getAttribute('uv');
+    const c = g.getAttribute('color');
+    if (c) anyColor = true;
     for (let i = 0; i < p.count; i++) {
       posArr.push(p.getX(i), p.getY(i), p.getZ(i));
       if (n) normArr.push(n.getX(i), n.getY(i), n.getZ(i)); else normArr.push(0, 1, 0);
       if (u) uvArr.push(u.getX(i), u.getY(i)); else uvArr.push(0, 0);
+      if (c) colArr.push(c.getX(i), c.getY(i), c.getZ(i));
+      else colArr.push(1, 1, 1);
     }
     if (g.index) {
       for (let i = 0; i < g.index.count; i++) idxArr.push(g.index.getX(i) + offset);
@@ -119,9 +127,12 @@ function mergeKit(parts: THREE.Object3D[]): { geometry: THREE.BufferGeometry; ma
   out.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3));
   out.setAttribute('normal', new THREE.Float32BufferAttribute(normArr, 3));
   out.setAttribute('uv', new THREE.Float32BufferAttribute(uvArr, 2));
+  if (anyColor) out.setAttribute('color', new THREE.Float32BufferAttribute(colArr, 3));
   out.setIndex(idxArr);
   out.computeBoundingSphere();
   const mat = material as THREE.Material;
+  // Vertex colour is the only colour these kits have.
+  if (anyColor) (mat as THREE.MeshStandardMaterial).vertexColors = true;
   if ((mat as THREE.MeshStandardMaterial).color === undefined) {
     return { geometry: out, material: new THREE.MeshLambertMaterial({ color: 0x6f8a52 }) };
   }
@@ -145,7 +156,24 @@ function instanceProps(
   });
   mesh.count = spots.length;
   mesh.instanceMatrix.needsUpdate = true;
+  // InstancedMesh.computeBoundingSphere() only measures the base geometry, not
+  // where the instances actually sit, so culling against it removes stands the
+  // camera is looking straight at. Expand it over every instance instead.
   mesh.computeBoundingSphere();
+  const bs = mesh.boundingSphere;
+  if (bs) {
+    const d = new THREE.Object3D();
+    const v = new THREE.Vector3();
+    for (const sp of spots) {
+      d.position.set(sp.x, sp.y, sp.z);
+      d.scale.setScalar(sp.s);
+      d.updateMatrix();
+      v.set(0, 0, 0).applyMatrix4(d.matrix);
+      bs.center.lerp(v, 0.02);
+      bs.radius = Math.max(bs.radius, bs.center.distanceTo(v) + 12 * sp.s);
+    }
+    mesh.boundingSphere = bs;
+  }
   mesh.frustumCulled = true;
   return mesh;
 }
