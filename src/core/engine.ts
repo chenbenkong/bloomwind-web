@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { buildTerrain } from '../world/terrain';
 import { buildSky, type SkyHandle } from '../world/sky';
 import { buildWater, updateWaterCamera, type WaterHandle } from '../world/water';
-import { loadWorldData, sampleHeight, type WorldData, WORLD_SIZE } from '../world/worlddata';
+import { loadWorldData, sampleHeight, type WorldData, WORLD_SIZE, GRID_ORIGIN } from '../world/worlddata';
 import { loadRider, type RiderHandle } from '../world/rider';
 import { loadProps } from '../world/props';
 import { buildMeadowCloudMaterial } from '../shaders/meadow_cloud';
@@ -325,9 +325,14 @@ export class Engine {
     // She flies; the ground keeps her up.
     this.riderPos.addScaledVector(dir, speed * dt * forward);
     this.riderPos.y += climb * speed * dt * 0.6;
-    const lim = WORLD_SIZE * 0.46;
-    this.riderPos.x = Math.max(-lim + 2000, Math.min(lim + 2000, this.riderPos.x));
-    this.riderPos.z = Math.max(-lim + 2000, Math.min(lim + 2000, this.riderPos.z));
+    // The world runs from GRID_ORIGIN to GRID_ORIGIN + WORLD_SIZE, i.e. -2000
+    // to +2000. The old limit added +2000 a second time, so she hit an
+    // invisible wall at 160 m heading west while the clamp let her fly far past
+    // the eastern edge of the terrain.
+    const lo = GRID_ORIGIN + 40;
+    const hi = GRID_ORIGIN + WORLD_SIZE - 40;
+    this.riderPos.x = Math.max(lo, Math.min(hi, this.riderPos.x));
+    this.riderPos.z = Math.max(lo, Math.min(hi, this.riderPos.z));
     const ground = sampleHeight(this.world, this.riderPos.x, this.riderPos.z) + 2.0;
     if (this.riderPos.y < ground) this.riderPos.y = ground;
 
