@@ -6,7 +6,7 @@ import { buildWater, updateWaterCamera, type WaterHandle } from '../world/water'
 import { loadWorldData, sampleHeight, type WorldData, WORLD_SIZE, GRID_ORIGIN } from '../world/worlddata';
 import { loadRider, type RiderHandle } from '../world/rider';
 import { loadProps } from '../world/props';
-import { buildMeadowCloudMaterial } from '../shaders/meadow_cloud';
+import { buildValleyCloudMaterial } from '../shaders/valley_cloud';
 import { buildFoliage, type Quality } from '../world/foliage';
 
 export type QualityLevel = 'low' | 'medium' | 'high' | 'ultra';
@@ -144,34 +144,45 @@ export class Engine {
     this.water = buildWater(this.waterLevel, this.depthTarget.depthTexture, null);
     this.scene.add(this.water.mesh);
 
-    // Clouds from the game's own models: six sculpted shapes in
-    // meadow_clouds.glb, drawn with the ported meadow_cloud material so their
-    // crown-to-foot gradient comes from the shader.
+    // Clouds from the game's sculpted kit. valley_clouds.glb is the far-field
+    // set: six shapes, real UVs, and a cloud_mask PNG embedded in the file.
+    // valley_cloud.gdshader samples that mask to melt the outline into the sky,
+    // which is what stops a low-poly mesh reading as ice.
     this.clouds = new THREE.Group();
     this.clouds.name = 'clouds';
-    const cloudMat = buildMeadowCloudMaterial().material;
+    const cloudMat = buildValleyCloudMaterial(null).material;
     this.cloudUniforms = (cloudMat.uniforms as unknown) as Record<string, { value: unknown }>;
     try {
-      const g = await new GLTFLoader().loadAsync(import.meta.env.BASE_URL + 'assets/models/meadow_clouds.glb');
+      const g = await new GLTFLoader().loadAsync(import.meta.env.BASE_URL + 'assets/models/valley_clouds.glb');
       const shapes: THREE.Mesh[] = [];
       g.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) shapes.push(m); });
-      for (let i = 0; i < 12 && shapes.length; i++) {
+      // The kit's own mask: pull it off whichever mesh carries the texture.
+      let mask: THREE.Texture | null = null;
+      for (const sh of shapes) {
+        const mat = sh.material as THREE.MeshStandardMaterial;
+        if (mat && mat.map) { mask = mat.map; break; }
+      }
+      if (mask) {
+        (cloudMat.uniforms as Record<string, { value: unknown }>).cloud_mask.value = mask;
+        mask.colorSpace = THREE.NoColorSpace;
+      }
+      for (let i = 0; i < 10 && shapes.length; i++) {
         const src = shapes[i % shapes.length];
         src.updateMatrixWorld(true);
         const geom = src.geometry.clone();
         for (const name of Object.keys(geom.attributes)) {
-          if (name.startsWith('TEXCOORD') || name === 'tangent') geom.deleteAttribute(name);
+          if (name === 'tangent' || name === 'TANGENT') geom.deleteAttribute(name);
         }
         const m = new THREE.Mesh(geom, cloudMat);
-        const a = (i / 12) * Math.PI * 2 + 0.4;
-        const rad = WORLD_SIZE * (0.30 + (i % 3) * 0.07);
-        m.position.set(Math.cos(a) * rad, 520 + (i % 5) * 80, Math.sin(a) * rad);
-        const sc = 90 + (i % 4) * 46;
-        m.scale.set(sc * 1.5, sc * 0.62, sc);
+        const a = (i / 10) * Math.PI * 2 + 0.4;
+        const rad = WORLD_SIZE * (0.26 + (i % 3) * 0.055);
+        m.position.set(Math.cos(a) * rad, 430 + (i % 4) * 75, Math.sin(a) * rad);
+        const sc = 3.2 + (i % 3) * 1.4;
+        m.scale.setScalar(sc);
         m.rotation.y = (i * 1.7) % 6.283;
         this.clouds.add(m);
       }
-      console.log('clouds: ' + shapes.length + ' shapes, 12 placed');
+      console.log('clouds: ' + shapes.length + ' shapes, mask=' + !!mask);
     } catch (e) {
       console.warn('cloud kit failed', e);
     }

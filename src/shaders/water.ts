@@ -200,6 +200,21 @@ const fragmentShader = /* glsl */ `
       * flecks * foam * (0.2 + 0.8 * smoothstep(0.85, 1.5, share)) * (1.0 - far_view * 0.6);
 
     vec3 albedo = mix(body * haze, vec3(0.93, 0.96, 0.97), froth);
+
+    // A lake shows the sky in it. There is no environment map here, so the
+    // reflection is the sky shader's own zenith-to-horizon ramp, selected by
+    // how the surface normal tilts away from straight up: flat water looks
+    // straight up and takes the deep zenith, a tilted ripple catches the pale
+    // horizon. Without this the lake is one opaque body colour and reads as
+    // painted mud.
+    vec3 up = normalize((uInvView * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+    float tilt = clamp(dot(normalize((uInvView * vec4(normal, 0.0)).xyz), up), 0.0, 1.0);
+    vec3 sky_zenith = vec3(0.12, 0.30, 0.64);
+    vec3 sky_horizon = vec3(0.70, 0.77, 0.86);
+    vec3 sky = mix(sky_horizon, sky_zenith, tilt);
+    float fresnel = pow(1.0 - clamp(dot(normalize(-vViewPos), normal), 0.0, 1.0), 3.0);
+    albedo = mix(albedo, sky, clamp(0.10 + 0.62 * fresnel, 0.0, 0.85) * (1.0 - froth));
+
     vec3 emission = (below * transmit * (1.0 - haze) + body * haze * 0.035 + vec3(glint)) * (1.0 - froth);
     float alpha = max(smoothstep(0.0, 0.09, column), froth);
 
